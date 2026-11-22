@@ -166,8 +166,11 @@ mixin GeneralDirectoryFileSystem<T> on GeneralFileSystem {
     );
   }
 
-  Future<bool> hasAsset(String path) =>
-      getAsset(path).then((value) => value != null);
+  Future<bool> hasAsset(String path) => getAsset(
+    path,
+    listLevel: noListLevel,
+    readData: false,
+  ).then((value) => value != null);
   Future<void> deleteAsset(String path);
 
   Future<FileSystemEntity<T>?> renameAsset(String path, String newName) async {
@@ -268,6 +271,29 @@ abstract class DirectoryFileSystem extends GeneralFileSystem
     required super.config,
     this.createDefault = defaultCreateDefault,
   });
+
+  /// Saves a stream, buffering only on backends that use byte-based writes.
+  Future<String> saveFileStream(
+    String path,
+    Stream<List<int>> bytes, {
+    bool absolute = false,
+    bool create = false,
+  }) async {
+    final buffer = await bytes.fold(
+      BytesBuilder(copy: false),
+      (buffer, chunk) => buffer..add(chunk),
+    );
+    final data = buffer.takeBytes();
+    if (absolute) {
+      await saveAbsolute(path, data);
+    } else if (create) {
+      return (await createFile(path, data)).path;
+    } else {
+      await updateFile(path, data);
+    }
+    return path;
+  }
+
   factory DirectoryFileSystem.fromPlatform(
     FileSystemConfig config, {
     ExternalStorage? storage,

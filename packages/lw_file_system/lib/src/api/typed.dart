@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart';
 import 'package:lw_file_system/lw_file_system.dart';
@@ -56,6 +57,10 @@ class TypedDirectoryFileSystem<T> extends TypedFileSystem<T>
     required super.config,
     this.createDefault = defaultCreateDefault,
   });
+
+  /// An empty file system for a storage path that has been disabled.
+  factory TypedDirectoryFileSystem.disabled(FileSystemConfig config) =
+      _DisabledTypedDirectoryFileSystem<T>;
 
   factory TypedDirectoryFileSystem.build(
     FileSystemConfig config, {
@@ -140,6 +145,49 @@ class TypedDirectoryFileSystem<T> extends TypedFileSystem<T>
     forceSync: forceSync,
   );
 
+  Future<FileSystemFile<T>> createFileStreamWithName(
+    Stream<List<int>> bytes, {
+    String? name,
+    String? suffix,
+    String? directory,
+  }) async {
+    final path = convertNameToFileSystem(
+      name: name,
+      suffix: suffix,
+      directory: directory,
+    );
+    final location = await saveFileStream(
+      AssetLocation(path: path, remote: storage?.identifier ?? ''),
+      bytes,
+      create: true,
+    );
+    return FileSystemFile(location);
+  }
+
+  Future<AssetLocation> saveFileStream(
+    AssetLocation location,
+    Stream<List<int>> bytes, {
+    bool create = false,
+  }) async {
+    if (create && !location.absolute && onCreate != null) {
+      final buffer = await bytes.fold(
+        BytesBuilder(copy: false),
+        (buffer, chunk) => buffer..add(chunk),
+      );
+      return (await createFile(
+        location.path,
+        onDecode(buffer.takeBytes()),
+      )).location;
+    }
+    final path = await fileSystem.saveFileStream(
+      location.path,
+      bytes,
+      absolute: location.absolute,
+      create: create,
+    );
+    return location.copyWith(path: path);
+  }
+
   @override
   Future<FileSystemFile<T>?> readAbsoluteAsset(
     String path, {
@@ -215,6 +263,10 @@ class TypedKeyFileSystem<T> extends TypedFileSystem<T>
     this.createDefault = defaultCreateDefault,
   });
 
+  /// An empty file system for a storage path that has been disabled.
+  factory TypedKeyFileSystem.disabled(FileSystemConfig config) =
+      _DisabledTypedKeyFileSystem<T>;
+
   factory TypedKeyFileSystem.build(
     FileSystemConfig config, {
     ExternalStorage? storage,
@@ -285,4 +337,59 @@ class TypedKeyFileSystem<T> extends TypedFileSystem<T>
   @override
   @protected
   bool hasDefault() => createDefault != defaultCreateDefault;
+}
+
+Never _disabledStorage([Object? data]) =>
+    throw StateError('This storage directory is disabled');
+
+class _DisabledTypedDirectoryFileSystem<T> extends TypedDirectoryFileSystem<T> {
+  _DisabledTypedDirectoryFileSystem(FileSystemConfig config)
+    : super.raw(
+        MockFileSystem(config: config),
+        config: config,
+        onEncode: _disabledStorage,
+        onDecode: _disabledStorage,
+      );
+
+  @override
+  Future<FileSystemDirectory<T>> createDirectory(String path) async =>
+      _disabledStorage();
+
+  @override
+  Future<void> deleteAsset(String path) async => _disabledStorage();
+
+  @override
+  Future<FileSystemEntity<T>?> moveAsset(
+    String path,
+    String newPath, {
+    bool forceSync = false,
+  }) async => _disabledStorage();
+
+  @override
+  Future<void> saveAbsolute(String path, Uint8List bytes) async =>
+      _disabledStorage();
+
+  @override
+  Future<AssetLocation> saveFileStream(
+    AssetLocation location,
+    Stream<List<int>> bytes, {
+    bool create = false,
+  }) async => _disabledStorage();
+}
+
+class _DisabledTypedKeyFileSystem<T> extends TypedKeyFileSystem<T> {
+  _DisabledTypedKeyFileSystem(FileSystemConfig config)
+    : super.raw(
+        MockKeyFileSystem(config: config),
+        config: config,
+        onEncode: _disabledStorage,
+        onDecode: _disabledStorage,
+      );
+
+  @override
+  Future<void> deleteFile(String key) async => _disabledStorage();
+
+  @override
+  Future<void> saveAbsolute(String path, Uint8List bytes) async =>
+      _disabledStorage();
 }

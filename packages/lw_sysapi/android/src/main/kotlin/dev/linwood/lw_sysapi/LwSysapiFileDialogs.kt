@@ -11,6 +11,8 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 
 internal class LwSysapiFileDialogs(private val context: Context) {
@@ -25,16 +27,15 @@ internal class LwSysapiFileDialogs(private val context: Context) {
   private var generation = 0
 
   fun handle(call: MethodCall, result: MethodChannel.Result): Boolean {
-    if (call.method == "readFile") {
+    if (call.method == "stageFile") {
       val path = call.argument<String>("path")
       if (path == null) {
         result.error("invalid_path", "Missing document URI", null)
       } else {
         worker.execute {
           try {
-            val data = context.contentResolver.openInputStream(Uri.parse(path))?.use { it.readBytes() }
-              ?: throw java.io.IOException("Unable to open the document")
-            main.post { result.success(data) }
+            val stagedPath = stageFile(Uri.parse(path))
+            main.post { result.success(stagedPath) }
           } catch (error: Exception) {
             main.post { result.error("read_failed", error.message, path) }
           }
@@ -155,6 +156,19 @@ internal class LwSysapiFileDialogs(private val context: Context) {
       }
     }
     return true
+  }
+
+  private fun stageFile(uri: Uri): String {
+    val file = File.createTempFile("lw-sysapi-import-", ".tmp", context.cacheDir)
+    try {
+      val input = context.contentResolver.openInputStream(uri)
+        ?: throw IOException("Unable to open the document")
+      input.use { source -> file.outputStream().use { output -> source.copyTo(output) } }
+      return file.absolutePath
+    } catch (error: Throwable) {
+      file.delete()
+      throw error
+    }
   }
 
   private fun displayName(uri: Uri): String {

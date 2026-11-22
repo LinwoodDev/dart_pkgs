@@ -28,6 +28,52 @@ class IODirectoryFileSystem extends DirectoryFileSystem {
     this.useIsolates = false,
   });
 
+  @override
+  Future<String> saveFileStream(
+    String path,
+    Stream<List<int>> bytes, {
+    bool absolute = false,
+    bool create = false,
+  }) async {
+    if (path.startsWith('content://')) {
+      throw ArgumentError.value(path, 'path', 'Content URIs require SAF');
+    }
+    return _lock.synchronized(() async {
+      final destination = create && !absolute
+          ? await findAvailableName(normalizePath(path))
+          : path;
+      var target = absolute ? destination : await getAbsolutePath(destination);
+      final link = Link(target);
+      if (!create && await link.exists()) {
+        target = await link.resolveSymbolicLinks();
+      }
+      final parent = File(target).parent;
+      await parent.create(recursive: true);
+      final temporary = await parent.createTemp('.lw-file-system-');
+      try {
+        final file = File.fromUri(temporary.uri.resolve('data'));
+        final output = await file.open(mode: FileMode.write);
+        try {
+          await for (final chunk in bytes) {
+            await output.writeFrom(chunk);
+          }
+        } finally {
+          await output.close();
+        }
+        if (create) {
+          if (!await moveAbsolute(file.path, target)) {
+            throw FileSystemException('Unable to save file', target);
+          }
+        } else {
+          await file.rename(target);
+        }
+        return destination;
+      } finally {
+        await temporary.delete(recursive: true);
+      }
+    });
+  }
+
   String get remoteName => storage?.identifier ?? '';
 
   @override

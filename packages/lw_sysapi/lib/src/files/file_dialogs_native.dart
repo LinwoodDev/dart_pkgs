@@ -19,21 +19,36 @@ Future<List<SelectedFile>> pickFiles({
       SelectedFile(
         name: (value as Map)['name'] as String,
         path: value['path'] as String,
-        read: () async {
-          final path = value['path'] as String;
-          if (Platform.isAndroid || Platform.isMacOS || Platform.isIOS) {
-            final bytes = await platform.invokeMethod<Uint8List>('readFile', {
-              'path': path,
-            });
-            if (bytes == null) {
-              throw FileSystemException('Unable to read file', path);
-            }
-            return bytes;
-          }
-          return File(path).readAsBytes();
-        },
+        read: () => readFile(value['path'] as String),
       ),
   ];
+}
+
+Future<Uint8List> readFile(String path) async {
+  if (Platform.isAndroid && !path.startsWith('/')) {
+    final temporaryPath = await platform.invokeMethod<String>('stageFile', {
+      'path': path,
+    });
+    if (temporaryPath == null) {
+      throw FileSystemException('Unable to read file', path);
+    }
+    final file = File(temporaryPath);
+    try {
+      return await file.readAsBytes();
+    } finally {
+      await file.delete();
+    }
+  }
+  if (Platform.isMacOS || Platform.isIOS) {
+    final bytes = await platform.invokeMethod<Uint8List>('readFile', {
+      'path': path,
+    });
+    if (bytes == null) {
+      throw FileSystemException('Unable to read file', path);
+    }
+    return bytes;
+  }
+  return File(path).readAsBytes();
 }
 
 Future<String?> getDirectoryPath({String? dialogTitle}) =>

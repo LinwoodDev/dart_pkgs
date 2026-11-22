@@ -95,6 +95,96 @@ void main() {
     },
   );
 
+  test('SAF writes a stream through bounded channel chunks', () async {
+    const channel = MethodChannel('linwood.dev/lw_file_system/saf');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'safOpenWrite' ? 7 : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final fileSystem = AndroidSafDirectoryFileSystem(
+      config: _config,
+      storage: const LocalStorage(paths: {'': 'content://tree/root'}),
+    );
+
+    const path = 'content://tree/root/Study.bfly';
+    final largeChunk = List<int>.filled(1024 * 1024 + 1, 7);
+    expect(
+      await fileSystem.saveFileStream(
+        path,
+        Stream.value(largeChunk),
+        absolute: true,
+      ),
+      path,
+    );
+    expect(calls.map((call) => call.method), [
+      'safOpenWrite',
+      'safWriteChunk',
+      'safWriteChunk',
+      'safCloseWrite',
+    ]);
+    expect(calls.first.arguments, {
+      'rootUri': 'content://tree/root',
+      'path': 'Study.bfly',
+    });
+    expect((calls[1].arguments as Map)['data'], hasLength(1024 * 1024));
+    expect((calls[2].arguments as Map)['data'], [7]);
+    expect(calls.last.arguments, {'id': 7, 'commit': true});
+  });
+
+  test('SAF closes an unsuccessful write if the stream fails', () async {
+    const channel = MethodChannel('linwood.dev/lw_file_system/saf');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'safOpenWrite' ? 7 : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final fileSystem = AndroidSafDirectoryFileSystem(
+      config: _config,
+      storage: const LocalStorage(paths: {'': 'content://tree/root'}),
+    );
+
+    await expectLater(
+      fileSystem.saveFileStream(
+        '/Study.bfly',
+        Stream.error(StateError('failed')),
+      ),
+      throwsStateError,
+    );
+    expect(calls, isEmpty);
+
+    Stream<List<int>> failingStream() async* {
+      yield [1];
+      throw StateError('failed');
+    }
+
+    await expectLater(
+      fileSystem.saveFileStream('/Study.bfly', failingStream()),
+      throwsStateError,
+    );
+    expect(calls.map((call) => call.method), [
+      'safOpenWrite',
+      'safWriteChunk',
+      'safCloseWrite',
+    ]);
+    expect(calls.last.arguments, {'id': 7, 'commit': false});
+    await expectLater(
+      fileSystem.saveFileStream(
+        'content://tree/other/Study.bfly',
+        const Stream.empty(),
+        absolute: true,
+      ),
+      throwsArgumentError,
+    );
+    expect(calls, hasLength(3));
+  });
+
   test('uses Android SAF base path for an empty selected variant', () async {
     final fileSystem = AndroidSafDirectoryFileSystem(
       config: _androidConfig,

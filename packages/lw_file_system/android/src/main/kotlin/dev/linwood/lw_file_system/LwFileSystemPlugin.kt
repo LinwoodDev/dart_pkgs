@@ -21,6 +21,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -29,8 +30,11 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
     private lateinit var context: Context
     @Volatile private var activity: Activity? = null
     @Volatile private var pendingDirectoryResult: Result? = null
-    private val nextReadId = AtomicLong()
+    private val nextSessionId = AtomicLong()
     private val openReads = ConcurrentHashMap<Long, InputStream>()
+    private val openWrites = ConcurrentHashMap<Long, SafWrite>()
+
+    private data class SafWrite(val uri: Uri, val output: OutputStream, val created: Boolean)
 
     private val contentResolver: ContentResolver
         get() = context.contentResolver
@@ -55,6 +59,8 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
         channel.setMethodCallHandler(null)
         openReads.values.forEach { runCatching { it.close() } }
         openReads.clear()
+        openWrites.values.forEach { runCatching { closeWrite(it, commit = false) } }
+        openWrites.clear()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -159,7 +165,7 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
                         ?: throw IOException("Could not resolve document: ${call.fullPath()}")
                     val input = contentResolver.openInputStream(uri)
                         ?: throw IOException("Could not open document: ${call.fullPath()}")
-                    val id = nextReadId.incrementAndGet()
+                    val id = nextSessionId.incrementAndGet()
                     openReads[id] = input
                     result.success(id)
                 }
@@ -200,15 +206,41 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
                     )
                 }
 
+                "safOpenWrite" -> {
+                    val root = call.safRoot()
+                    val write = openWrite(root.treeUri, call.fullPath())
+                    val id = nextSessionId.incrementAndGet()
+                    openWrites[id] = write
+                    result.success(id)
+                }
+
+                "safWriteChunk" -> {
+                    val id = call.argument<Number>("id")?.toLong()
+                        ?: throw IllegalArgumentException("Missing id")
+                    val write = openWrites[id]
+                        ?: throw IllegalArgumentException("Unknown write session")
+                    val data = call.argument<ByteArray>("data")
+                        ?: throw IllegalArgumentException("Missing data")
+                    write.output.write(data)
+                    result.success(null)
+                }
+
+                "safCloseWrite" -> {
+                    call.argument<Number>("id")?.toLong()?.let { id ->
+                        openWrites.remove(id)?.let {
+                            closeWrite(it, commit = call.argument<Boolean>("commit") == true)
+                        }
+                    }
+                    result.success(null)
+                }
+
                 "safWriteFile" -> {
                     val root = call.safRoot()
-
                     writeFile(
                         treeUri = root.treeUri,
                         path = call.fullPath(),
                         data = call.argument<ByteArray>("data") ?: ByteArray(0)
                     )
-
                     result.success(null)
                 }
 
@@ -665,6 +697,17 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
     }
 
     private fun writeStreamToFile(treeUri: Uri, path: String, inputStream: InputStream) {
+        val write = openWrite(treeUri, path)
+        var completed = false
+        try {
+            inputStream.copyTo(write.output)
+            completed = true
+        } finally {
+            closeWrite(write, commit = completed)
+        }
+    }
+
+    private fun openWrite(treeUri: Uri, path: String): SafWrite {
         val parent = ensureDirectory(treeUri, parentPath(path))
         val name = fileName(path)
 
@@ -672,31 +715,39 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
             throw IOException("Missing file name")
         }
 
-        var file = findChild(parent, name)
-
-        if (file == null) {
-            file = DocumentsContract.createDocument(
-                contentResolver,
-                parent,
-                "application/octet-stream",
-                name
-            )
-        }
-
-        if (file == null) {
-            throw IOException("Could not create file: $name")
-        }
+        val existing = findChild(parent, name)
+        val file = existing ?: DocumentsContract.createDocument(
+            contentResolver,
+            parent,
+            "application/octet-stream",
+            name
+        ) ?: throw IOException("Could not create file: $name")
 
         if (isDirectory(file)) {
             throw IOException("Target is a directory: $name")
         }
 
-        contentResolver.openOutputStream(file, "wt").use { outputStream ->
-            if (outputStream == null) {
-                throw IOException("Could not open output stream")
+        try {
+            val output = contentResolver.openOutputStream(file, "wt")
+                ?: throw IOException("Could not open output stream")
+            return SafWrite(file, output, created = existing == null)
+        } catch (error: Exception) {
+            if (existing == null) {
+                runCatching { DocumentsContract.deleteDocument(contentResolver, file) }
             }
+            throw error
+        }
+    }
 
-            inputStream.copyTo(outputStream)
+    private fun closeWrite(write: SafWrite, commit: Boolean) {
+        var completed = false
+        try {
+            write.output.close()
+            completed = commit
+        } finally {
+            if (!completed && write.created) {
+                runCatching { DocumentsContract.deleteDocument(contentResolver, write.uri) }
+            }
         }
     }
 

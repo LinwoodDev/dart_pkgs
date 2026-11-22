@@ -51,6 +51,23 @@ void main() {
     }
   });
 
+  test('a failed local stream leaves the existing file intact', () async {
+    await system.updateFile('/note.bfly', Uint8List.fromList([42]));
+    Stream<List<int>> brokenStream() async* {
+      yield [1, 2, 3];
+      throw StateError('failed to produce file');
+    }
+
+    await expectLater(
+      system.saveFileStream('/note.bfly', brokenStream()),
+      throwsStateError,
+    );
+    expect((await system.readAsset('/note.bfly') as RawFileSystemFile).data, [
+      42,
+    ]);
+    expect(await io.Directory(await system.getDirectory()).list().length, 1);
+  });
+
   test('absolute saves write to the opened file', () async {
     final source = '${temp.path}/outside/note.bfly';
     await system.saveAbsolute(source, Uint8List.fromList([1, 2]));

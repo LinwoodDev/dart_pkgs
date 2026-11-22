@@ -33,6 +33,9 @@ abstract final class SystemFileDialogs {
     return files.firstOrNull;
   }
 
+  /// Reads a local path or an Android document URI the app can access.
+  static Future<Uint8List> readFile(String path) => backend.readFile(path);
+
   static Future<String?> getDirectoryPath({String? dialogTitle}) =>
       backend.getDirectoryPath(dialogTitle: dialogTitle);
 

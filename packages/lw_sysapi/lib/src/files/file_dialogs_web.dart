@@ -8,6 +8,9 @@ import 'file_dialog_models.dart';
 
 bool _dialogOpen = false;
 
+Future<Uint8List> readFile(String path) =>
+    throw UnsupportedError('Browser file inputs must be read via SelectedFile');
+
 Future<List<SelectedFile>> pickFiles({
   required List<String> extensions,
   required bool multiple,

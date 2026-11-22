@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/services.dart';
@@ -32,6 +33,73 @@ class AndroidSafDirectoryFileSystem extends DirectoryFileSystem {
   });
 
   static bool isSafStorage(String path) => path.startsWith('content://');
+
+  @override
+  Future<String> saveFileStream(
+    String path,
+    Stream<List<int>> bytes, {
+    bool absolute = false,
+    bool create = false,
+  }) async {
+    final root = await getDirectory();
+    if (!isSafStorage(root) ||
+        (absolute &&
+            !isSafStorage(path) &&
+            !universalPathContext.isRelative(path))) {
+      return _io.saveFileStream(
+        path,
+        bytes,
+        absolute: absolute,
+        create: create,
+      );
+    }
+    if (isSafStorage(path) && !path.startsWith('$root/')) {
+      throw ArgumentError.value(path, 'path', 'Path is outside the SAF tree');
+    }
+    return _lock.synchronized(() async {
+      final destination = create && !absolute
+          ? await findAvailableName(normalizePath(path))
+          : path;
+      Future<int> open() async {
+        final id = await _channel.invokeMethod<int>('safOpenWrite', {
+          'rootUri': root,
+          'path': await toRelativePath(destination),
+        });
+        if (id == null) throw StateError('Unable to open SAF file for writing');
+        return id;
+      }
+
+      int? id;
+      var completed = false;
+      try {
+        await for (final chunk in bytes) {
+          if (chunk.isEmpty) continue;
+          id ??= await open();
+          const chunkSize = 1024 * 1024;
+          for (var offset = 0; offset < chunk.length; offset += chunkSize) {
+            final end = math.min(offset + chunkSize, chunk.length);
+            final data = chunk is Uint8List
+                ? Uint8List.sublistView(chunk, offset, end)
+                : Uint8List.fromList(chunk.sublist(offset, end));
+            await _channel.invokeMethod<void>('safWriteChunk', {
+              'id': id,
+              'data': data,
+            });
+          }
+        }
+        id ??= await open();
+        completed = true;
+      } finally {
+        if (id != null) {
+          await _channel.invokeMethod<void>('safCloseWrite', {
+            'id': id,
+            'commit': completed,
+          });
+        }
+      }
+      return destination;
+    });
+  }
 
   static Future<String?> pickDirectory() {
     return _channel.invokeMethod<String>('pickDirectory');

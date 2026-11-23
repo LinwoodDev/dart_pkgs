@@ -22,12 +22,13 @@ class SysAPIWindows extends SysAPIPlatform {
     int fontType,
     int _,
   ) {
-    // Get extended information from the font
-    final logFontEx = logFont.cast<ENUMLOGFONTEX>();
-    final name = logFontEx.ref.elfFullName;
-    // Dont add fonts starts with '@'
-    if (name.codeUnitAt(0) != 0x40 && fontType == 4) {
-      _fontNames.add(name);
+    const trueTypeFont = 0x4;
+    // lfFaceName is the family name expected by Flutter's fontFamily.
+    final family = logFont.ref.lfFaceName;
+    if (family.isNotEmpty &&
+        !family.startsWith('@') &&
+        (fontType & trueTypeFont) != 0) {
+      _fontNames.add(family);
     }
     return TRUE; // continue enumeration
   }
@@ -38,9 +39,14 @@ class SysAPIWindows extends SysAPIPlatform {
     final searchFont = calloc<LOGFONT>()..ref.lfCharSet = DEFAULT_CHARSET;
     final callback = Pointer.fromFunction<FONTENUMPROC>(_enumerateFonts, 0);
 
-    EnumFontFamiliesEx(hDC, searchFont, callback, const LPARAM(0), 0);
-    free(searchFont);
-    return _fontNames.toList();
+    _fontNames.clear();
+    try {
+      EnumFontFamiliesEx(hDC, searchFont, callback, const LPARAM(0), 0);
+      return _fontNames.toList();
+    } finally {
+      free(searchFont);
+      ReleaseDC(null, hDC);
+    }
   }
 
   @override

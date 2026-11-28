@@ -3,9 +3,9 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  lw_sysapi
-  share_plus
   url_launcher_windows
+  share_plus
+  lw_sysapi
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

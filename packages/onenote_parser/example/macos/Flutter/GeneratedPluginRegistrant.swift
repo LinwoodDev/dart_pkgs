@@ -5,10 +5,10 @@
 import FlutterMacOS
 import Foundation
 
-import lw_sysapi
 import share_plus
+import lw_sysapi
 
 func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
-  SwiftLwSysapiPlugin.register(with: registry.registrar(forPlugin: "SwiftLwSysapiPlugin"))
   SharePlusMacosPlugin.register(with: registry.registrar(forPlugin: "SharePlusMacosPlugin"))
+  SwiftLwSysapiPlugin.register(with: registry.registrar(forPlugin: "SwiftLwSysapiPlugin"))
 }

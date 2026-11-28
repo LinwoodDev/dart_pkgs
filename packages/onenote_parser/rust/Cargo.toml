@@ -9,7 +9,7 @@ crate-type = ["staticlib", "cdylib"]
 
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
-onenote_parser = { version = "2.0.0", default-features = false, features = ["onepkg"] }
+onenote_parser = { version = "2.1.0", default-features = false, features = ["onepkg"] }
 typed-path = "0.12.3"
 
 [lints.rust]

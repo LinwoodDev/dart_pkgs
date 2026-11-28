@@ -3,8 +3,8 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  lw_sysapi
   url_launcher_linux
+  lw_sysapi
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST

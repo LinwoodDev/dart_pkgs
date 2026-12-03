@@ -17,6 +17,7 @@ external JSPromise<JSArray<FontData>> queryLocalFonts();
 @JS('FontData')
 extension type FontData._(JSObject _) implements JSObject {
   external FontData();
+
   external String get family;
 }
 
@@ -117,38 +118,40 @@ class WebClipboardManager implements ClipboardManager {
   }
 
   @override
-  Future<bool> setContent(ClipboardContent content) async {
-    final navigator = html.window.navigator;
-    if (!navigator.hasProperty('clipboard'.toJS).toDart) return false;
+  Future<bool> setContent(Iterable<ClipboardContent> contents) async {
+    /**final navigator = html.window.navigator;
+        if (!navigator.hasProperty('clipboard'.toJS).toDart) return false;
 
-    try {
-      if (content.type == ClipboardMimeTypes.text) {
+        try {
+        if (contents.type == ClipboardMimeTypes.text) {
         await navigator.clipboard
-            .writeText(utf8.decode(content.data, allowMalformed: true))
-            .toDart;
+        .writeText(utf8.decode(contents.data, allowMalformed: true))
+        .toDart;
         return true;
-      }
-      final prefix = clipboardTextFallbackPrefix(content.type);
-      if (prefix != null) {
+        }
+        final prefix = clipboardTextFallbackPrefix(contents.type);
+        if (prefix != null) {
         await navigator.clipboard
-            .writeText('$prefix${base64Encode(content.data)}')
-            .toDart;
+        .writeText('$prefix${base64Encode(contents.data)}')
+        .toDart;
         return true;
-      }
-      final itemType = isCustomClipboardType(content.type)
-          ? 'web ${content.type}'
-          : content.type;
-      if (!supportsClipboardItemType(itemType)) return false;
-      final itemData = JSObject();
-      itemData[itemType] = html.Blob(
-        [content.data.toJS].toJS,
-        html.BlobPropertyBag(type: content.type),
-      );
-      final item = html.ClipboardItem(itemData);
-      await navigator.clipboard.write([item].toJS).toDart;
-      return true;
-    } catch (_) {
-      return false;
-    }
+        }
+        final itemType = isCustomClipboardType(contents.type)
+        ? 'web ${contents.type}'
+        : contents.type;
+        if (!supportsClipboardItemType(itemType)) return false;
+        final itemData = JSObject();
+        itemData[itemType] = html.Blob(
+        [contents.data.toJS].toJS,
+        html.BlobPropertyBag(type: contents.type),
+        );
+        final item = html.ClipboardItem(itemData);
+        await navigator.clipboard.write([item].toJS).toDart;
+        return true;
+        } catch (_) {
+        return false;
+        }
+     */
+    return false;
   }
 }

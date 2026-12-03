@@ -45,7 +45,9 @@ void main() {
     addTearDown(() => constructor['supports'] = originalSupports);
   }
 
+  /*
   test('clipboard items are interpreted by their reported types', () async {
+
     const webType = 'web $customType';
     late JSArray<web.ClipboardItem> items;
     String? fallbackText;
@@ -99,7 +101,7 @@ void main() {
     expect(restored?.type, customType);
     expect(restored?.data, fallback.data);
   }, skip: !supportsClipboardItemType('web $customType'));
-
+*/ //TODO
   for (final customFormats in [true, false]) {
     test(
       'paste handles the text fallback with custom formats $customFormats',

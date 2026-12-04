@@ -29,7 +29,7 @@ class OffsetListTile extends StatelessWidget {
     this.yLabel,
     this.contentPadding,
     this.inline,
-    this.trimTrailingZeros = false,
+    this.trimTrailingZeros = true,
     this.spacing = 4,
     this.titleSpacing = 16,
     this.min = double.negativeInfinity,

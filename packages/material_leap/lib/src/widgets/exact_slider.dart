@@ -29,6 +29,9 @@ class ExactSlider extends StatefulWidget {
   final EdgeInsets? contentPadding;
   final bool divide, clampValue;
 
+  /// Omits trailing fractional zeros from the number field.
+  final bool trimTrailingZeros;
+
   /// Shows the number field's step buttons using [sliderStep].
   final bool showButtons;
   final Widget? decrementIcon, incrementIcon;
@@ -41,6 +44,7 @@ class ExactSlider extends StatefulWidget {
     this.bottom,
     this.subtitle,
     this.fractionDigits = 2,
+    this.trimTrailingZeros = true,
     this.defaultValue,
     this.sliderStep,
     this.min = 0,
@@ -71,6 +75,7 @@ class ExactSlider extends StatefulWidget {
     this.bottom,
     this.subtitle,
     this.fractionDigits = 2,
+    this.trimTrailingZeros = true,
     this.defaultValue,
     this.sliderStep,
     this.min = 0,
@@ -163,6 +168,7 @@ class _ExactSliderState extends State<ExactSlider> {
                 max: widget.max,
                 step: widget.sliderStep ?? 1,
                 fractionDigits: widget.fractionDigits,
+                trimTrailingZeros: widget.trimTrailingZeros,
                 label: widget.label,
                 showButtons: widget.showButtons,
                 decrementIcon: widget.decrementIcon,

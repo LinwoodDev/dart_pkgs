@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../helpers/number.dart';
+
 /// A numeric text field with optional step buttons and pointer shortcuts.
 ///
 /// Text entry keeps its precision. The [step] applies only to the buttons,
@@ -110,18 +112,12 @@ class _NumberInputState extends State<NumberInput> {
       value.isFinite &&
       (!widget.enforceBounds || (value >= widget.min && value <= widget.max));
 
-  String _format(double value) {
-    final formatted = value.toStringAsFixed(widget.fractionDigits);
-    final text =
-        widget.roundValues || (double.parse(formatted) - value).abs() < 1e-9
-        ? formatted
-        : value.toString();
-    if (!widget.trimTrailingZeros) return text;
-    return text.replaceFirstMapped(
-      RegExp(r'\.([0-9]*?[1-9])?0+$'),
-      (match) => match[1] == null ? '' : '.${match[1]}',
-    );
-  }
+  String _format(double value) => formatNumber(
+    value,
+    fractionDigits: widget.fractionDigits,
+    round: widget.roundValues,
+    trimTrailingZeros: widget.trimTrailingZeros,
+  );
 
   void _syncValue(double value) {
     _value = value;

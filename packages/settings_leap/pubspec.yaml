@@ -17,7 +17,7 @@ dependencies:
     git:
       url: https://github.com/LinwoodDev/dart_pkgs.git
       path: packages/material_leap
-      ref: f7a00dfc07715c1d5e216572c342a297c09f9259
+      ref: daa12479306f11e345e2148e4ece17148a75dc15
   phosphor_flutter:
     git:
       url: https://github.com/CodeDoctorDE/phosphor-flutter.git

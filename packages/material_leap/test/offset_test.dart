@@ -62,20 +62,38 @@ void main() {
         ),
       ),
     );
-    await tester.enterText(find.byType(TextField).first, '42.');
-    await tester.pump();
+    final field = find.byType(TextField).first;
+    final controller = tester.widget<TextField>(field).controller!;
+    expect(controller.text, '332.4');
     expect(
-      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
-      '42.',
+      tester
+          .widgetList<TextField>(find.byType(TextField))
+          .last
+          .controller!
+          .text,
+      '100',
     );
-    await tester.enterText(find.byType(TextField).first, '42.123456');
+
+    await tester.enterText(field, '42.');
     await tester.pump();
+    expect(controller.text, '42.');
+
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '142',
+        selection: TextSelection.collapsed(offset: 1),
+      ),
+    );
+    await tester.pump();
+    expect(controller.text, '142');
+    expect(controller.selection.baseOffset, 1);
+
+    // Submit before the parent has rebuilt with the fractional value.
+    await tester.enterText(field, '42.123456');
     await tester.testTextInput.receiveAction(TextInputAction.done);
+    tester.binding.focusManager.applyFocusChangesIfNeeded();
+    expect(controller.text, '42.123');
     await tester.pump();
-    expect(
-      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
-      '42.123',
-    );
     expect(value.dx, 42.123456);
     expect(value.dy, 100);
   });

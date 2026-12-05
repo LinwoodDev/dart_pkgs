@@ -119,39 +119,76 @@ class WebClipboardManager implements ClipboardManager {
 
   @override
   Future<bool> setContent(Iterable<ClipboardContent> contents) async {
-    /**final navigator = html.window.navigator;
-        if (!navigator.hasProperty('clipboard'.toJS).toDart) return false;
-
-        try {
-        if (contents.type == ClipboardMimeTypes.text) {
-        await navigator.clipboard
-        .writeText(utf8.decode(contents.data, allowMalformed: true))
-        .toDart;
-        return true;
-        }
-        final prefix = clipboardTextFallbackPrefix(contents.type);
-        if (prefix != null) {
-        await navigator.clipboard
-        .writeText('$prefix${base64Encode(contents.data)}')
-        .toDart;
-        return true;
-        }
-        final itemType = isCustomClipboardType(contents.type)
-        ? 'web ${contents.type}'
-        : contents.type;
-        if (!supportsClipboardItemType(itemType)) return false;
+    if (contents.isEmpty) return false;
+    final navigator = html.window.navigator;
+    if (!navigator.hasProperty('clipboard'.toJS).toDart) return false;
+    try {
+      final clipboard = navigator.clipboard;
+      if (clipboard.hasProperty('write'.toJS).toDart) {
         final itemData = JSObject();
-        itemData[itemType] = html.Blob(
-        [contents.data.toJS].toJS,
-        html.BlobPropertyBag(type: contents.type),
-        );
+        bool hasEntry = false;
+        // Only the first content needing a specific mime slot gets it: a later one
+        // would overwrite the earlier payload, so it is skipped.
+        for (final content in contents) {
+          final itemType = isCustomClipboardType(content.type)
+              ? 'web ${content.type}'
+              : content.type;
+          if (itemData[itemType] == null &&
+              supportsClipboardItemType(itemType)) {
+            itemData[itemType] = html.Blob(
+              [content.data.toJS].toJS,
+              html.BlobPropertyBag(type: content.type),
+            );
+            hasEntry = true;
+            continue;
+          }
+          if (itemData[ClipboardMimeTypes.text] == null) {
+            if (content.type == ClipboardMimeTypes.text) {
+              itemData[ClipboardMimeTypes.text] = html.Blob(
+                [content.data.toJS].toJS,
+                html.BlobPropertyBag(type: ClipboardMimeTypes.text),
+              );
+              hasEntry = true;
+              continue;
+            }
+            final prefix = clipboardTextFallbackPrefix(content.type);
+            if (prefix != null) {
+              final encoded = utf8.encode(
+                '$prefix${base64Encode(content.data)}',
+              );
+              itemData[ClipboardMimeTypes.text] = html.Blob(
+                [encoded.toJS].toJS,
+                html.BlobPropertyBag(type: ClipboardMimeTypes.text),
+              );
+              hasEntry = true;
+              continue;
+            }
+          }
+        }
+        if (!hasEntry) return false;
         final item = html.ClipboardItem(itemData);
         await navigator.clipboard.write([item].toJS).toDart;
         return true;
-        } catch (_) {
-        return false;
+      } else {
+        for (final content in contents) {
+          if (content.type == ClipboardMimeTypes.text) {
+            await navigator.clipboard
+                .writeText(utf8.decode(content.data, allowMalformed: true))
+                .toDart;
+            return true;
+          }
+          final prefix = clipboardTextFallbackPrefix(content.type);
+          if (prefix != null) {
+            await navigator.clipboard
+                .writeText('$prefix${base64Encode(content.data)}')
+                .toDart;
+            return true;
+          }
         }
-     */
-    return false;
+        return false;
+      }
+    } catch (_) {
+      return false;
+    }
   }
 }

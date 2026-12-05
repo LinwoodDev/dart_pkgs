@@ -327,9 +327,9 @@ class LinuxGtkClipboardManager implements ClipboardManager {
   }
 
   @override
-  ClipboardContent? getContent({
-    Iterable<String> types = ClipboardMimeTypes.defaultTypes,
-  }) {
+  ClipboardContent? getContent({Iterable<String>? types}) {
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
     final clipboard = _clipboard;
     if (clipboard == ffi.nullptr) return null;
 

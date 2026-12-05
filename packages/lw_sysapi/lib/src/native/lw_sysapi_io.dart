@@ -34,9 +34,9 @@ class AndroidClipboardManager implements ClipboardManager {
   static const _platform = MethodChannel('linwood.dev/lw_sysapi');
 
   @override
-  Future<ClipboardContent?> getContent({
-    Iterable<String> types = ClipboardMimeTypes.defaultTypes,
-  }) async {
+  Future<ClipboardContent?> getContent({Iterable<String>? types}) async {
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
     final result = await _platform.invokeMapMethod<String, Object?>(
       'readClipboard',
       {'types': types},
@@ -51,7 +51,9 @@ class AndroidClipboardManager implements ClipboardManager {
   @override
   Future<bool> setContent(Iterable<ClipboardContent> contents) async {
     final result = await _platform.invokeMethod<bool>('writeClipboard', {
-      'contents': contents,
+      'contents': [
+        for (final c in contents) {'type': c.type, 'data': c.data},
+      ],
     });
     return result ?? false;
   }
@@ -69,9 +71,9 @@ class AppleClipboardManager implements ClipboardManager {
   static const _platform = MethodChannel('linwood.dev/lw_sysapi');
 
   @override
-  Future<ClipboardContent?> getContent({
-    Iterable<String> types = ClipboardMimeTypes.defaultTypes,
-  }) async {
+  Future<ClipboardContent?> getContent({Iterable<String>? types}) async {
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
     final result = await _platform.invokeMapMethod<String, Object?>(
       'readClipboard',
       {'types': types},
@@ -86,7 +88,9 @@ class AppleClipboardManager implements ClipboardManager {
   @override
   Future<bool> setContent(Iterable<ClipboardContent> contents) async {
     final result = await _platform.invokeMethod<bool>('writeClipboard', {
-      'contents': contents,
+      'contents': [
+        for (final c in contents) {'type': c.type, 'data': c.data},
+      ],
     });
     return result ?? false;
   }

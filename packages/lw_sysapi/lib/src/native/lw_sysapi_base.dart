@@ -76,13 +76,15 @@ abstract final class ClipboardMimeTypes {
 }
 
 abstract class ClipboardManager {
-  /// [types] declares which formats are recognizable by the consumer. It should be ordered by preference.
-  FutureOr<ClipboardContent?> getContent({
-    Iterable<String> types = ClipboardMimeTypes.defaultTypes,
-  });
+  /// [types] declares which formats are recognizable by the consumer. It should be sorted in descending order of preference.
+  ///
+  /// If [null] is provided a list of defaultTypes will be used.
+  FutureOr<ClipboardContent?> getContent({Iterable<String>? types});
 
   /// Replaces the clipboard contents with [contents].
   /// Multiple entries allow the consumer to pick its preferred format.
+  ///
+  /// It should be sorted in descending order of priority, as some native platforms may drop formats that compete with higher-priority MIME-types.
   FutureOr<bool> setContent(Iterable<ClipboardContent> contents);
 }
 
@@ -103,9 +105,9 @@ class InternalClipboardManager implements ClipboardManager {
   final List<ClipboardContent> _contents = [];
 
   @override
-  ClipboardContent? getContent({
-    Iterable<String> types = ClipboardMimeTypes.defaultTypes,
-  }) {
+  ClipboardContent? getContent({Iterable<String>? types}) {
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
     for (final type in types) {
       for (final content in _contents) {
         if (content.type == type) return content;
@@ -125,9 +127,7 @@ class InternalClipboardManager implements ClipboardManager {
 
 class UnsupportedClipboardManager implements ClipboardManager {
   @override
-  ClipboardContent? getContent({
-    Iterable<String> types = ClipboardMimeTypes.defaultTypes,
-  }) => null;
+  ClipboardContent? getContent({Iterable<String>? types}) => null;
 
   @override
   bool setContent(Iterable<ClipboardContent> contents) => false;

@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:ffi';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -56,9 +55,8 @@ class SysAPIWindows extends SysAPIPlatform {
 
 class WindowsClipboardManager implements ClipboardManager {
   @override
-  ClipboardContent? getContent({
-    Iterable<String> types = ClipboardMimeTypes.defaultTypes,
-  }) {
+  ClipboardContent? getContent({Iterable<String>? types}) {
+    types ??= ClipboardMimeTypes.defaultTypes;
     if (types.isEmpty || !OpenClipboard(null).value) return null;
     try {
       for (final type in types) {

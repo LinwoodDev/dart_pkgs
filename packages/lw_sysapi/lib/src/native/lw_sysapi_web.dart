@@ -65,6 +65,7 @@ class WebClipboardManager implements ClipboardManager {
 
     try {
       final requestedTypes = types?.toList() ?? ClipboardMimeTypes.defaultTypes;
+      if (requestedTypes.isEmpty) return null;
       final clipboard = navigator.clipboard;
       if (clipboard.hasProperty('read'.toJS).toDart) {
         final items = await clipboard.read().toDart;

@@ -255,7 +255,7 @@ class LinuxGtkClipboardManager implements ClipboardManager {
   static int _nextEntryId = 1;
 
   late final ffi.DynamicLibrary _gtk;
-  static late _GdkAtomNameDart _gdkAtomName;
+  late final _GdkAtomNameDart _gdkAtomName;
   late final _GdkAtomInternDart _gtkAtomIntern;
   late final _GtkClipboardGetDart _gtkClipboardGet;
   late final _GtkClipboardWaitForContentsDart _gtkClipboardWaitForContents;
@@ -330,8 +330,6 @@ class LinuxGtkClipboardManager implements ClipboardManager {
   ClipboardContent? getContent({
     Iterable<String> types = ClipboardMimeTypes.defaultTypes,
   }) {
-    _log('PASTE caller asked types=$types');
-    types = ['application/x-butterfly-page'];
     final clipboard = _clipboard;
     if (clipboard == ffi.nullptr) return null;
 
@@ -348,7 +346,6 @@ class LinuxGtkClipboardManager implements ClipboardManager {
         final availableFormats = <String>{
           for (var i = 0; i < nTargets.value; i++) ?_atomName(atomArray[i]),
         };
-        _log('PASTE available=${availableFormats.toList()}');
 
         for (final type in types) {
           String? match;
@@ -358,26 +355,17 @@ class LinuxGtkClipboardManager implements ClipboardManager {
               break;
             }
           }
-          _log('PASTE candidate match=$match (type=$type)');
           if (match == null) continue;
 
           final target = _atom(match);
           if (target == ffi.nullptr) continue;
           final selectionData = _gtkClipboardWaitForContents(clipboard, target);
-          if (selectionData == ffi.nullptr) {
-            _log('PASTE wait_for_contents($match) returned null');
-            continue;
-          }
+          if (selectionData == ffi.nullptr) continue;
           try {
             final length = _gtkSelectionDataGetLength(selectionData);
             if (length <= 0) continue;
             final data = _gtkSelectionDataGetData(selectionData);
-            final head = (length > 0 && data != ffi.nullptr)
-                ? data.asTypedList(length > 16 ? 16 : length).toString()
-                : '-';
-            _log('PASTE hit match=$match length=$length head=$head');
             if (data == ffi.nullptr) continue;
-            _log('PASTE returning type=$type from=$match');
             return (
               type: type,
               data: Uint8List.fromList(data.asTypedList(length)),
@@ -426,11 +414,6 @@ class LinuxGtkClipboardManager implements ClipboardManager {
 
     _entries[id] = _LinuxClipboardEntry(contentList, targets, nativeNames);
 
-    _log(
-      'COPY id=$id n=${contentList.length} '
-      'types=${contentList.map((c) => c.type).toList()} '
-      'targets=${targetEntries.map((e) => '${e.key}->info=${e.value}').join(', ')}',
-    );
     final result = _gtkClipboardSetWithData(
       clipboard,
       targets,
@@ -442,11 +425,9 @@ class LinuxGtkClipboardManager implements ClipboardManager {
       ffi.Pointer.fromAddress(id),
     );
     if (result == 0) {
-      _log('COPY id=$id FAILED');
       _entries.remove(id)?.dispose();
       return false;
     }
-    _log('COPY id=$id ok, storing');
     _gtkClipboardStore(clipboard);
     return true;
   }
@@ -466,6 +447,17 @@ class LinuxGtkClipboardManager implements ClipboardManager {
     }
   }
 
+  String? _atomName(ffi.Pointer atom) {
+    if (atom == ffi.nullptr) return null;
+    final namePtr = _gdkAtomName(atom);
+    try {
+      if (namePtr == ffi.nullptr) return null;
+      return namePtr.toDartString();
+    } finally {
+      calloc.free(namePtr);
+    }
+  }
+
   static void _getClipboardData(
     ffi.Pointer clipboard,
     ffi.Pointer selectionData,
@@ -473,16 +465,9 @@ class LinuxGtkClipboardManager implements ClipboardManager {
     ffi.Pointer userData,
   ) {
     final entry = _entries[userData.address];
-    final atom = _gtkSelectionDataGetTarget(selectionData);
-    _log(
-      'GET id=${userData.address} info=$info '
-      'target=${_gdkAtomName(atom)} entryFound=${entry != null}',
-    );
     if (entry == null || info >= entry.contents.length) return;
+    final atom = _gtkSelectionDataGetTarget(selectionData);
     final content = entry.contents[info];
-    _log(
-      'GET serving info=$info as ${content.type} (${content.data.length} bytes)',
-    );
     final data = calloc<ffi.Uint8>(content.data.length);
     try {
       data.asTypedList(content.data.length).setAll(0, content.data);
@@ -493,21 +478,7 @@ class LinuxGtkClipboardManager implements ClipboardManager {
   }
 
   static void _clearClipboardData(ffi.Pointer clipboard, ffi.Pointer userData) {
-    _log(
-      'CLEAR id=${userData.address} had=${_entries.containsKey(userData.address)}',
-    );
     _entries.remove(userData.address)?.dispose();
-  }
-
-  static String? _atomName(ffi.Pointer atom) {
-    if (atom == ffi.nullptr) return null;
-    final namePtr = _gdkAtomName(atom);
-    try {
-      if (namePtr == ffi.nullptr) return null;
-      return namePtr.toDartString();
-    } finally {
-      calloc.free(namePtr);
-    }
   }
 
   static List<String> _targetNamesForType(String type) {
@@ -528,7 +499,4 @@ class LinuxGtkClipboardManager implements ClipboardManager {
         return [type];
     }
   }
-
-  static void _log(String msg) =>
-      print('[clip ${DateTime.now().millisecondsSinceEpoch % 1000000}] $msg');
 }

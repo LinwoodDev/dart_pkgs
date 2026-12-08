@@ -6,12 +6,43 @@ import 'package:flutter/foundation.dart';
 import 'package:lw_file_system/lw_file_system.dart';
 import 'package:synchronized/synchronized.dart';
 
-Future<void> _updateFile((String, Uint8List) e) async {
-  final file = File(e.$1);
-  if (!await file.exists()) {
-    await file.create(recursive: true);
+Future<void> _updateFile((String, Uint8List) request) =>
+    _writeFile(request.$1, Stream.value(request.$2));
+
+Future<void> _writeFile(
+  String target,
+  Stream<List<int>> bytes, {
+  bool create = false,
+}) async {
+  final link = Link(target);
+  if (!create && await link.exists()) {
+    target = await link.resolveSymbolicLinks();
   }
-  await file.writeAsBytes(e.$2);
+  final parent = File(target).parent;
+  await parent.create(recursive: true);
+  final temporary = await parent.createTemp('.lw-file-system-');
+  try {
+    final staged = File.fromUri(temporary.uri.resolve('data'));
+    final output = await staged.open(mode: FileMode.write);
+    try {
+      await for (final chunk in bytes) {
+        await output.writeFrom(chunk);
+      }
+      // Make the data durable before replacing the previous save.
+      await output.flush();
+    } finally {
+      await output.close();
+    }
+    if (create &&
+        await io.FileSystemEntity.type(target, followLinks: false) !=
+            FileSystemEntityType.notFound) {
+      throw FileSystemException('Destination already exists', target);
+    }
+    // The staging file is on the same filesystem as the destination.
+    await staged.rename(target);
+  } finally {
+    await temporary.delete(recursive: true);
+  }
 }
 
 class IODirectoryFileSystem extends DirectoryFileSystem {
@@ -42,35 +73,11 @@ class IODirectoryFileSystem extends DirectoryFileSystem {
       final destination = create && !absolute
           ? await findAvailableName(normalizePath(path))
           : path;
-      var target = absolute ? destination : await getAbsolutePath(destination);
-      final link = Link(target);
-      if (!create && await link.exists()) {
-        target = await link.resolveSymbolicLinks();
-      }
-      final parent = File(target).parent;
-      await parent.create(recursive: true);
-      final temporary = await parent.createTemp('.lw-file-system-');
-      try {
-        final file = File.fromUri(temporary.uri.resolve('data'));
-        final output = await file.open(mode: FileMode.write);
-        try {
-          await for (final chunk in bytes) {
-            await output.writeFrom(chunk);
-          }
-        } finally {
-          await output.close();
-        }
-        if (create) {
-          if (!await moveAbsolute(file.path, target)) {
-            throw FileSystemException('Unable to save file', target);
-          }
-        } else {
-          await file.rename(target);
-        }
-        return destination;
-      } finally {
-        await temporary.delete(recursive: true);
-      }
+      final target = absolute
+          ? destination
+          : await getAbsolutePath(destination);
+      await _writeFile(target, bytes, create: create);
+      return destination;
     });
   }
 

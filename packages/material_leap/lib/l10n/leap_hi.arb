@@ -1,0 +1,22 @@
+{
+  "color": "रंग",
+  "red": "लाल",
+  "green": "हरा",
+  "blue": "नीला",
+  "minimize": "छोटा करें",
+  "maximize": "बड़ा करें",
+  "close": "बंद करें",
+  "exitAlwaysOnTop": "हमेशा ऊपर रखना बंद करें",
+  "alwaysOnTop": "हमेशा ऊपर रखें",
+  "exitFullScreen": "पूर्ण स्क्रीन से बाहर निकलें",
+  "fullScreen": "पूर्ण स्क्रीन",
+  "restore": "पिछले आकार में लौटाएँ",
+  "copyMessage": "क्लिपबोर्ड पर कॉपी किया गया",
+  "reset": "रीसेट करें",
+  "shouldNotEmpty": "यह मान खाली नहीं होना चाहिए",
+  "alreadyExists": "यह आइटम पहले से मौजूद है",
+  "create": "बनाएँ",
+  "enterName": "कृपया नाम दर्ज करें",
+  "name": "नाम",
+  "invalidName": "अमान्य नाम"
+}

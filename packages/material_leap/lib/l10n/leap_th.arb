@@ -1,0 +1,22 @@
+{
+  "color": "สี",
+  "red": "แดง",
+  "green": "เขียว",
+  "blue": "น้ำเงิน",
+  "minimize": "ย่อหน้าต่าง",
+  "maximize": "ขยายหน้าต่าง",
+  "close": "ปิด",
+  "exitAlwaysOnTop": "เลิกแสดงไว้ด้านบนเสมอ",
+  "alwaysOnTop": "แสดงไว้ด้านบนเสมอ",
+  "exitFullScreen": "ออกจากโหมดเต็มหน้าจอ",
+  "fullScreen": "เต็มหน้าจอ",
+  "restore": "คืนขนาดหน้าต่าง",
+  "copyMessage": "คัดลอกไปยังคลิปบอร์ดแล้ว",
+  "reset": "รีเซ็ต",
+  "shouldNotEmpty": "ค่านี้ต้องไม่เว้นว่าง",
+  "alreadyExists": "มีรายการนี้อยู่แล้ว",
+  "create": "สร้าง",
+  "enterName": "โปรดป้อนชื่อ",
+  "name": "ชื่อ",
+  "invalidName": "ชื่อไม่ถูกต้อง"
+}

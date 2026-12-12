@@ -4,6 +4,7 @@ import 'dart:io' as io show FileSystemEntity;
 
 import 'package:flutter/foundation.dart';
 import 'package:lw_file_system/lw_file_system.dart';
+import 'package:path/path.dart' as p;
 import 'package:synchronized/synchronized.dart';
 
 Future<void> _updateFile((String, Uint8List) request) =>
@@ -84,7 +85,14 @@ class IODirectoryFileSystem extends DirectoryFileSystem {
   String get remoteName => storage?.identifier ?? '';
 
   @override
-  Future<bool> moveAbsolute(String oldPath, String newPath) async {
+  Future<bool> moveAbsolute(String oldPath, String newPath) =>
+      _moveAbsolute(oldPath, newPath, merge: true);
+
+  Future<bool> _moveAbsolute(
+    String oldPath,
+    String newPath, {
+    bool merge = false,
+  }) async {
     if (oldPath.isEmpty) {
       oldPath = await getDirectory();
     }
@@ -97,24 +105,39 @@ class IODirectoryFileSystem extends DirectoryFileSystem {
       return false;
     }
 
-    final stat = await FileStat.stat(oldPath);
-    final type = stat.type;
+    final type = await io.FileSystemEntity.type(oldPath, followLinks: false);
+    if (type == FileSystemEntityType.link) {
+      throw FileSystemException('Cannot move a symbolic link', oldPath);
+    }
     if (type == FileSystemEntityType.notFound) return false;
 
     final destinationType = await io.FileSystemEntity.type(
       newPath,
       followLinks: false,
     );
-    final emptyDirectory =
+    final bothDirectories =
         type == FileSystemEntityType.directory &&
-        destinationType == FileSystemEntityType.directory &&
-        await Directory(newPath).list().isEmpty;
+        destinationType == FileSystemEntityType.directory;
     if (universalPathContext.isWithin(oldPath, newPath) ||
-        (destinationType != FileSystemEntityType.notFound && !emptyDirectory)) {
+        (destinationType != FileSystemEntityType.notFound &&
+            !bothDirectories)) {
       throw FileSystemException(
         'Destination already exists or is inside source',
         newPath,
       );
+    }
+    final nonEmpty =
+        bothDirectories && !await Directory(newPath).list().isEmpty;
+    if (bothDirectories) {
+      final source = await Directory(oldPath).resolveSymbolicLinks();
+      final target = await Directory(newPath).resolveSymbolicLinks();
+      if ((nonEmpty && !merge) ||
+          p.equals(source, target) ||
+          p.isWithin(source, target) ||
+          p.isWithin(target, source)) {
+        throw FileSystemException('Destination already exists', newPath);
+      }
+      if (nonEmpty) await _checkMerge(Directory(oldPath), newPath);
     }
     await Directory(newPath).parent.create(recursive: true);
 
@@ -123,7 +146,7 @@ class IODirectoryFileSystem extends DirectoryFileSystem {
       if (type == FileSystemEntityType.file) {
         await File(oldPath).rename(newPath);
         return true;
-      } else if (type == FileSystemEntityType.directory) {
+      } else if (type == FileSystemEntityType.directory && !nonEmpty) {
         await Directory(oldPath).rename(newPath);
         return true;
       }
@@ -141,28 +164,43 @@ class IODirectoryFileSystem extends DirectoryFileSystem {
       return true;
     } else if (type == FileSystemEntityType.directory) {
       await Directory(newPath).create(recursive: true);
-      var oldDirectory = Directory(oldPath);
-      var files = await oldDirectory.list().toList();
+      final oldDirectory = Directory(oldPath);
+      final files = await oldDirectory.list(followLinks: false).toList();
       for (final file in files) {
-        final filePath = file.path.replaceAll('\\', '/');
-        final oldPathPosix = oldPath.replaceAll('\\', '/');
-        final newPathPosix = newPath.replaceAll('\\', '/');
-
-        final relativePath = universalPathContext.relative(
-          filePath,
-          from: oldPathPosix,
-        );
-        final newEntityPath = universalPathContext.join(
-          newPathPosix,
-          relativePath,
-        );
-
-        await moveAbsolute(filePath, newEntityPath);
+        final destination = p.join(newPath, p.basename(file.path));
+        if (!await _moveAbsolute(file.path, destination, merge: merge)) {
+          return false;
+        }
       }
-      await oldDirectory.delete();
+      try {
+        await oldDirectory.delete();
+      } on FileSystemException {
+        // A selected data root may be writable but not removable.
+        if (!merge ||
+            (await oldDirectory.exists() &&
+                !await oldDirectory.list().isEmpty)) {
+          rethrow;
+        }
+      }
       return true;
     }
     return false;
+  }
+
+  // Check all overlapping directories before moving any of their contents.
+  Future<void> _checkMerge(Directory source, String target) async {
+    await for (final entry in source.list(followLinks: false)) {
+      final destination = p.join(target, p.basename(entry.path));
+      final type = await io.FileSystemEntity.type(
+        destination,
+        followLinks: false,
+      );
+      if (type == FileSystemEntityType.notFound) continue;
+      if (entry is! Directory || type != FileSystemEntityType.directory) {
+        throw FileSystemException('Destination already exists', destination);
+      }
+      await _checkMerge(entry, destination);
+    }
   }
 
   @override
@@ -206,7 +244,7 @@ class IODirectoryFileSystem extends DirectoryFileSystem {
     return _lock.synchronized(() async {
       final oldAbsolutePath = await getAbsolutePath(path);
       final newAbsolutePath = await getAbsolutePath(newPath);
-      if (!await moveAbsolute(oldAbsolutePath, newAbsolutePath)) return null;
+      if (!await _moveAbsolute(oldAbsolutePath, newAbsolutePath)) return null;
       return getAsset(newPath, listLevel: 0);
     });
   }

@@ -139,6 +139,53 @@ void main() {
     expect(await io.File('${target.path}/note.bfly').readAsBytes(), [42]);
   });
 
+  test(
+    'absolute moves merge populated folders and can retry an empty source',
+    () async {
+      await system.updateFile('/work/note.bfly', Uint8List.fromList([42]));
+      final source = io.Directory('${temp.path}/documents');
+      final target = io.Directory('${temp.path}/selected');
+      final keep = io.File('${target.path}/work/keep.bfly');
+      await keep.parent.create(recursive: true);
+      await keep.writeAsBytes([7]);
+
+      expect(await system.moveAbsolute(source.path, target.path), isTrue);
+      expect(await source.exists(), isFalse);
+      await source.create();
+      expect(await system.moveAbsolute(source.path, target.path), isTrue);
+      expect(await keep.readAsBytes(), [7]);
+      expect(await io.File('${target.path}/work/note.bfly').readAsBytes(), [
+        42,
+      ]);
+    },
+  );
+
+  test('nested conflicts are detected before moving any files', () async {
+    await system.updateFile('/other.bfly', Uint8List.fromList([1]));
+    await system.updateFile('/work/note.bfly', Uint8List.fromList([42]));
+    final target = io.Directory('${temp.path}/selected');
+    final keep = io.File('${target.path}/work/note.bfly');
+    await keep.parent.create(recursive: true);
+    await keep.writeAsBytes([7]);
+    await expectLater(
+      system.moveAbsolute('${temp.path}/documents', target.path),
+      throwsA(isA<io.FileSystemException>()),
+    );
+    expect(await system.hasAsset('/other.bfly'), isTrue);
+    expect(await system.hasAsset('/work/note.bfly'), isTrue);
+    expect(await keep.readAsBytes(), [7]);
+  });
+
+  test('ordinary asset moves still reject populated folders', () async {
+    await system.createDirectory('/source');
+    await system.updateFile('/target/keep.bfly', Uint8List.fromList([7]));
+    await expectLater(
+      system.moveAsset('/source', '/target'),
+      throwsA(isA<io.FileSystemException>()),
+    );
+    expect(await system.hasAsset('/source'), isTrue);
+  });
+
   test('moving a directory into itself leaves the source intact', () async {
     await system.createDirectory('/folder');
     await system.updateFile('/folder/keep.bfly', Uint8List.fromList([42]));

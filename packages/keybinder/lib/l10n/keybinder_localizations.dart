@@ -17,18 +17,22 @@ import 'keybinder_localizations_es.dart';
 import 'keybinder_localizations_fi.dart';
 import 'keybinder_localizations_fr.dart';
 import 'keybinder_localizations_he.dart';
+import 'keybinder_localizations_hi.dart';
 import 'keybinder_localizations_hu.dart';
+import 'keybinder_localizations_id.dart';
 import 'keybinder_localizations_it.dart';
 import 'keybinder_localizations_ja.dart';
 import 'keybinder_localizations_ko.dart';
 import 'keybinder_localizations_nl.dart';
 import 'keybinder_localizations_no.dart';
+import 'keybinder_localizations_or.dart';
 import 'keybinder_localizations_pl.dart';
 import 'keybinder_localizations_pt.dart';
 import 'keybinder_localizations_ro.dart';
 import 'keybinder_localizations_ru.dart';
 import 'keybinder_localizations_sr.dart';
 import 'keybinder_localizations_sv.dart';
+import 'keybinder_localizations_th.dart';
 import 'keybinder_localizations_tr.dart';
 import 'keybinder_localizations_uk.dart';
 import 'keybinder_localizations_vi.dart';
@@ -135,12 +139,15 @@ abstract class KeybinderLocalizations {
     Locale('fi'),
     Locale('fr'),
     Locale('he'),
+    Locale('hi'),
     Locale('hu'),
+    Locale('id'),
     Locale('it'),
     Locale('ja'),
     Locale('ko'),
     Locale('nl'),
     Locale('no'),
+    Locale('or'),
     Locale('pl'),
     Locale('pt'),
     Locale('pt', 'BR'),
@@ -148,6 +155,7 @@ abstract class KeybinderLocalizations {
     Locale('ru'),
     Locale('sr'),
     Locale('sv'),
+    Locale('th'),
     Locale('tr'),
     Locale('uk'),
     Locale('vi'),
@@ -241,18 +249,22 @@ class _KeybinderLocalizationsDelegate
     'fi',
     'fr',
     'he',
+    'hi',
     'hu',
+    'id',
     'it',
     'ja',
     'ko',
     'nl',
     'no',
+    'or',
     'pl',
     'pt',
     'ro',
     'ru',
     'sr',
     'sv',
+    'th',
     'tr',
     'uk',
     'vi',
@@ -314,8 +326,12 @@ KeybinderLocalizations lookupKeybinderLocalizations(Locale locale) {
       return KeybinderLocalizationsFr();
     case 'he':
       return KeybinderLocalizationsHe();
+    case 'hi':
+      return KeybinderLocalizationsHi();
     case 'hu':
       return KeybinderLocalizationsHu();
+    case 'id':
+      return KeybinderLocalizationsId();
     case 'it':
       return KeybinderLocalizationsIt();
     case 'ja':
@@ -326,6 +342,8 @@ KeybinderLocalizations lookupKeybinderLocalizations(Locale locale) {
       return KeybinderLocalizationsNl();
     case 'no':
       return KeybinderLocalizationsNo();
+    case 'or':
+      return KeybinderLocalizationsOr();
     case 'pl':
       return KeybinderLocalizationsPl();
     case 'pt':
@@ -338,6 +356,8 @@ KeybinderLocalizations lookupKeybinderLocalizations(Locale locale) {
       return KeybinderLocalizationsSr();
     case 'sv':
       return KeybinderLocalizationsSv();
+    case 'th':
+      return KeybinderLocalizationsTh();
     case 'tr':
       return KeybinderLocalizationsTr();
     case 'uk':

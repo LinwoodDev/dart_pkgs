@@ -17,6 +17,7 @@ import 'leap_localizations_es.dart';
 import 'leap_localizations_fi.dart';
 import 'leap_localizations_fr.dart';
 import 'leap_localizations_he.dart';
+import 'leap_localizations_hi.dart';
 import 'leap_localizations_hu.dart';
 import 'leap_localizations_id.dart';
 import 'leap_localizations_it.dart';
@@ -24,12 +25,14 @@ import 'leap_localizations_ja.dart';
 import 'leap_localizations_ko.dart';
 import 'leap_localizations_nl.dart';
 import 'leap_localizations_no.dart';
+import 'leap_localizations_or.dart';
 import 'leap_localizations_pl.dart';
 import 'leap_localizations_pt.dart';
 import 'leap_localizations_ro.dart';
 import 'leap_localizations_ru.dart';
 import 'leap_localizations_sr.dart';
 import 'leap_localizations_sv.dart';
+import 'leap_localizations_th.dart';
 import 'leap_localizations_tr.dart';
 import 'leap_localizations_uk.dart';
 import 'leap_localizations_vi.dart';
@@ -133,6 +136,7 @@ abstract class LeapLocalizations {
     Locale('fi'),
     Locale('fr'),
     Locale('he'),
+    Locale('hi'),
     Locale('hu'),
     Locale('id'),
     Locale('it'),
@@ -140,6 +144,7 @@ abstract class LeapLocalizations {
     Locale('ko'),
     Locale('nl'),
     Locale('no'),
+    Locale('or'),
     Locale('pl'),
     Locale('pt'),
     Locale('pt', 'BR'),
@@ -147,6 +152,7 @@ abstract class LeapLocalizations {
     Locale('ru'),
     Locale('sr'),
     Locale('sv'),
+    Locale('th'),
     Locale('tr'),
     Locale('uk'),
     Locale('vi'),
@@ -300,6 +306,7 @@ class _LeapLocalizationsDelegate
     'fi',
     'fr',
     'he',
+    'hi',
     'hu',
     'id',
     'it',
@@ -307,12 +314,14 @@ class _LeapLocalizationsDelegate
     'ko',
     'nl',
     'no',
+    'or',
     'pl',
     'pt',
     'ro',
     'ru',
     'sr',
     'sv',
+    'th',
     'tr',
     'uk',
     'vi',
@@ -374,6 +383,8 @@ LeapLocalizations lookupLeapLocalizations(Locale locale) {
       return LeapLocalizationsFr();
     case 'he':
       return LeapLocalizationsHe();
+    case 'hi':
+      return LeapLocalizationsHi();
     case 'hu':
       return LeapLocalizationsHu();
     case 'id':
@@ -388,6 +399,8 @@ LeapLocalizations lookupLeapLocalizations(Locale locale) {
       return LeapLocalizationsNl();
     case 'no':
       return LeapLocalizationsNo();
+    case 'or':
+      return LeapLocalizationsOr();
     case 'pl':
       return LeapLocalizationsPl();
     case 'pt':
@@ -400,6 +413,8 @@ LeapLocalizations lookupLeapLocalizations(Locale locale) {
       return LeapLocalizationsSr();
     case 'sv':
       return LeapLocalizationsSv();
+    case 'th':
+      return LeapLocalizationsTh();
     case 'tr':
       return LeapLocalizationsTr();
     case 'uk':

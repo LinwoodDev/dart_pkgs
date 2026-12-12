@@ -68,6 +68,20 @@ void main() {
     expect(await io.Directory(await system.getDirectory()).list().length, 1);
   });
 
+  test('byte saves replace the file without changing an open reader', () async {
+    const path = '/note.bfly';
+    await system.updateFile(path, Uint8List.fromList([1, 2, 3]));
+    final file = io.File('${await system.getDirectory()}/note.bfly');
+    final reader = await file.open();
+    addTearDown(reader.close);
+
+    await system.updateFile(path, Uint8List.fromList([4, 5]));
+
+    expect(await reader.read(3), [1, 2, 3]);
+    expect(await file.readAsBytes(), [4, 5]);
+    expect(await file.parent.list().length, 1);
+  }, skip: io.Platform.isWindows);
+
   test('absolute saves write to the opened file', () async {
     final source = '${temp.path}/outside/note.bfly';
     await system.saveAbsolute(source, Uint8List.fromList([1, 2]));

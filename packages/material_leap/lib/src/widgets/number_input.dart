@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../helpers/number.dart';
+
 /// A numeric text field with optional step buttons and pointer shortcuts.
 ///
 /// Text entry keeps its precision. The [step] applies only to the buttons,
@@ -19,6 +21,9 @@ class NumberInput extends StatefulWidget {
   /// Rounds the displayed value to [fractionDigits], preserving the numeric
   /// value used by callbacks and step controls. Text stays editable until commit.
   final bool roundValues;
+
+  /// Omits trailing fractional zeros from the displayed value.
+  final bool trimTrailingZeros;
 
   /// Overrides the default minus/plus widgets without changing step behavior.
   final Widget? decrementIcon, incrementIcon;
@@ -38,6 +43,7 @@ class NumberInput extends StatefulWidget {
     this.updateOnInput = false,
     this.enforceBounds = true,
     this.roundValues = false,
+    this.trimTrailingZeros = true,
     this.decrementIcon,
     this.incrementIcon,
   }) : assert(step > 0),
@@ -71,9 +77,11 @@ class _NumberInputState extends State<NumberInput> {
   @override
   void didUpdateWidget(covariant NumberInput oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value ||
+    final formatChanged =
         oldWidget.fractionDigits != widget.fractionDigits ||
-        oldWidget.roundValues != widget.roundValues) {
+        oldWidget.roundValues != widget.roundValues ||
+        oldWidget.trimTrailingZeros != widget.trimTrailingZeros;
+    if (oldWidget.value != widget.value || formatChanged) {
       if (_focusNode.hasFocus) {
         _value = widget.value;
         return;
@@ -82,7 +90,7 @@ class _NumberInputState extends State<NumberInput> {
         _controller.text.trim().replaceAll(',', '.'),
       );
       if (widget.updateOnInput &&
-          oldWidget.fractionDigits == widget.fractionDigits &&
+          !formatChanged &&
           editingValue == widget.value) {
         _value = widget.value;
         return;
@@ -104,13 +112,12 @@ class _NumberInputState extends State<NumberInput> {
       value.isFinite &&
       (!widget.enforceBounds || (value >= widget.min && value <= widget.max));
 
-  String _format(double value) {
-    final formatted = value.toStringAsFixed(widget.fractionDigits);
-    if (widget.roundValues || (double.parse(formatted) - value).abs() < 1e-9) {
-      return formatted;
-    }
-    return value.toString();
-  }
+  String _format(double value) => formatNumber(
+    value,
+    fractionDigits: widget.fractionDigits,
+    round: widget.roundValues,
+    trimTrailingZeros: widget.trimTrailingZeros,
+  );
 
   void _syncValue(double value) {
     _value = value;
@@ -145,7 +152,8 @@ class _NumberInputState extends State<NumberInput> {
     setState(() {
       _value = next;
       _invalid = false;
-      _controller.text = _format(next);
+      final text = _format(next);
+      if (_controller.text != text) _controller.text = text;
     });
     widget.onChanged?.call(next);
     widget.onChangeEnd?.call(next);

@@ -76,8 +76,16 @@ abstract final class ClipboardMimeTypes {
 }
 
 abstract class ClipboardManager {
+  /// [types] declares which formats are recognizable by the consumer. It should be sorted in descending order of preference.
+  ///
+  /// If [null] is provided a list of defaultTypes will be used.
   FutureOr<ClipboardContent?> getContent({Iterable<String>? types});
-  FutureOr<bool> setContent(ClipboardContent content);
+
+  /// Replaces the clipboard contents with [contents].
+  /// Multiple entries allow the consumer to pick its preferred format.
+  ///
+  /// It should be sorted in descending order of priority, as some native platforms may drop formats that compete with higher-priority MIME-types.
+  FutureOr<bool> setContent(Iterable<ClipboardContent> contents);
 }
 
 class SysAPIBase implements SysAPIPlatform {
@@ -94,19 +102,25 @@ class SysAPIBase implements SysAPIPlatform {
 }
 
 class InternalClipboardManager implements ClipboardManager {
-  ClipboardContent? _content;
+  final List<ClipboardContent> _contents = [];
 
   @override
   ClipboardContent? getContent({Iterable<String>? types}) {
-    final content = _content;
-    if (content == null) return null;
-    if (types != null && !types.contains(content.type)) return null;
-    return content;
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
+    for (final type in types) {
+      for (final content in _contents) {
+        if (content.type == type) return content;
+      }
+    }
+    return null;
   }
 
   @override
-  bool setContent(ClipboardContent content) {
-    _content = content;
+  bool setContent(Iterable<ClipboardContent> contents) {
+    _contents
+      ..clear()
+      ..addAll(contents);
     return true;
   }
 }
@@ -116,7 +130,7 @@ class UnsupportedClipboardManager implements ClipboardManager {
   ClipboardContent? getContent({Iterable<String>? types}) => null;
 
   @override
-  bool setContent(ClipboardContent content) => false;
+  bool setContent(Iterable<ClipboardContent> contents) => false;
 }
 
 SysAPIPlatform _instance = createInstance();

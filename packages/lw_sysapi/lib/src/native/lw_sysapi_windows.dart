@@ -56,9 +56,10 @@ class SysAPIWindows extends SysAPIPlatform {
 class WindowsClipboardManager implements ClipboardManager {
   @override
   ClipboardContent? getContent({Iterable<String>? types}) {
-    if (!OpenClipboard(null).value) return null;
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty || !OpenClipboard(null).value) return null;
     try {
-      for (final type in types ?? ClipboardMimeTypes.defaultTypes) {
+      for (final type in types) {
         for (final format in _formatsForType(type, forWriting: false)) {
           if (!IsClipboardFormatAvailable(format).value) continue;
           final handle = GetClipboardData(format).value;
@@ -74,21 +75,24 @@ class WindowsClipboardManager implements ClipboardManager {
   }
 
   @override
-  bool setContent(ClipboardContent content) {
-    final formats = _formatsForType(content.type);
-    if (formats.isEmpty || !OpenClipboard(null).value) return false;
+  bool setContent(Iterable<ClipboardContent> contents) {
+    if (!OpenClipboard(null).value) return false;
     final memories = <HGLOBAL>[];
     var clipboardOwnsMemory = false;
     try {
       if (!EmptyClipboard().value) return false;
-      for (final format in formats) {
-        final memory = _writeData(content, format);
-        if (memory == null) continue;
-        memories.add(memory);
-        final result = SetClipboardData(format, HANDLE(memory)).value;
-        if (!result.isValid) continue;
-        memories.remove(memory);
-        clipboardOwnsMemory = true;
+      for (ClipboardContent content in contents) {
+        final formats = _formatsForType(content.type);
+        if (formats.isEmpty) continue;
+        for (final format in formats) {
+          final memory = _writeData(content, format);
+          if (memory == null) continue;
+          memories.add(memory);
+          final result = SetClipboardData(format, HANDLE(memory)).value;
+          if (!result.isValid) continue;
+          memories.remove(memory);
+          clipboardOwnsMemory = true;
+        }
       }
       return clipboardOwnsMemory;
     } finally {

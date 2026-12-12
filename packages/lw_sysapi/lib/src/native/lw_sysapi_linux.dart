@@ -30,12 +30,30 @@ typedef _FcPatternGetStringDart =
     );
 typedef _FcFontSetDestroyNative = ffi.Void Function(ffi.Pointer fontSet);
 typedef _FcFontSetDestroyDart = void Function(ffi.Pointer fontSet);
+typedef _FcPatternDestroyNative = ffi.Void Function(ffi.Pointer pattern);
+typedef _FcPatternDestroyDart = void Function(ffi.Pointer pattern);
+typedef _FcObjectSetDestroyNative = ffi.Void Function(ffi.Pointer objectSet);
+typedef _FcObjectSetDestroyDart = void Function(ffi.Pointer objectSet);
+typedef _GdkAtomNameNative = ffi.Pointer<Utf8> Function(ffi.Pointer atom);
+typedef _GdkAtomNameDart = ffi.Pointer<Utf8> Function(ffi.Pointer atom);
 typedef _GdkAtomInternNative =
     ffi.Pointer Function(ffi.Pointer<Utf8> atomName, ffi.Int32 onlyIfExists);
 typedef _GdkAtomInternDart =
     ffi.Pointer Function(ffi.Pointer<Utf8> atomName, int onlyIfExists);
 typedef _GtkClipboardGetNative = ffi.Pointer Function(ffi.Pointer selection);
 typedef _GtkClipboardGetDart = ffi.Pointer Function(ffi.Pointer selection);
+typedef _GtkClipboardWaitForTargetsNative =
+    ffi.Int32 Function(
+      ffi.Pointer clipboard,
+      ffi.Pointer<ffi.Pointer<ffi.Pointer>> targets,
+      ffi.Pointer<ffi.Int32> nTargets,
+    );
+typedef _GtkClipboardWaitForTargetsDart =
+    int Function(
+      ffi.Pointer clipboard,
+      ffi.Pointer<ffi.Pointer<ffi.Pointer>> targets,
+      ffi.Pointer<ffi.Int32> nTargets,
+    );
 typedef _GtkClipboardWaitForContentsNative =
     ffi.Pointer Function(ffi.Pointer clipboard, ffi.Pointer target);
 typedef _GtkClipboardWaitForContentsDart =
@@ -48,6 +66,10 @@ typedef _GtkSelectionDataGetLengthNative =
     ffi.Int32 Function(ffi.Pointer selectionData);
 typedef _GtkSelectionDataGetLengthDart =
     int Function(ffi.Pointer selectionData);
+typedef _GtkSelectionDataGetTargetNative =
+    ffi.Pointer Function(ffi.Pointer selectionData);
+typedef _GtkSelectionDataGetTargetDart =
+    ffi.Pointer Function(ffi.Pointer selectionData);
 typedef _GtkSelectionDataFreeNative = ffi.Void Function(ffi.Pointer data);
 typedef _GtkSelectionDataFreeDart = void Function(ffi.Pointer data);
 typedef _GtkClipboardStoreNative = ffi.Void Function(ffi.Pointer clipboard);
@@ -141,6 +163,8 @@ class SysAPILinux extends SysAPIPlatform {
   late final _FcFontListNative _fcFontList;
   late final _FcPatternGetStringDart _fcPatternGetString;
   late final _FcFontSetDestroyDart _fcFontSetDestroy;
+  late final _FcPatternDestroyDart _fcPatternDestroy;
+  late final _FcObjectSetDestroyDart _fcObjectSetDestroy;
 
   SysAPILinux() : _dylib = ffi.DynamicLibrary.open(_libPath) {
     _fcInit = _dylib.lookupFunction<_FcInitNative, _FcInitDart>('FcInit');
@@ -162,6 +186,14 @@ class SysAPILinux extends SysAPIPlatform {
     _fcFontSetDestroy = _dylib
         .lookupFunction<_FcFontSetDestroyNative, _FcFontSetDestroyDart>(
           'FcFontSetDestroy',
+        );
+    _fcPatternDestroy = _dylib
+        .lookupFunction<_FcPatternDestroyNative, _FcPatternDestroyDart>(
+          'FcPatternDestroy',
+        );
+    _fcObjectSetDestroy = _dylib
+        .lookupFunction<_FcObjectSetDestroyNative, _FcObjectSetDestroyDart>(
+          'FcObjectSetDestroy',
         );
   }
 
@@ -186,6 +218,8 @@ class SysAPILinux extends SysAPIPlatform {
       }
     }
     _fcFontSetDestroy(fontList);
+    _fcPatternDestroy(pattern);
+    _fcObjectSetDestroy(objectSet);
     calloc.free(fcFamily);
 
     return fonts.toList();
@@ -202,9 +236,9 @@ class SysAPILinux extends SysAPIPlatform {
 }
 
 class _LinuxClipboardEntry {
-  _LinuxClipboardEntry(this.content, this.targets, this.targetNames);
+  _LinuxClipboardEntry(this.contents, this.targets, this.targetNames);
 
-  final ClipboardContent content;
+  final List<ClipboardContent> contents;
   final ffi.Pointer<_GtkTargetEntry> targets;
   final List<ffi.Pointer<Utf8>> targetNames;
 
@@ -217,13 +251,15 @@ class _LinuxClipboardEntry {
 }
 
 class LinuxGtkClipboardManager implements ClipboardManager {
-  static final _contents = <int, _LinuxClipboardEntry>{};
-  static int _nextContentId = 1;
+  static final _entries = <int, _LinuxClipboardEntry>{};
+  static int _nextEntryId = 1;
 
   late final ffi.DynamicLibrary _gtk;
-  late final _GdkAtomInternDart _gdkAtomIntern;
+  late final _GdkAtomNameDart _gdkAtomName;
+  late final _GdkAtomInternDart _gtkAtomIntern;
   late final _GtkClipboardGetDart _gtkClipboardGet;
   late final _GtkClipboardWaitForContentsDart _gtkClipboardWaitForContents;
+  late final _GtkClipboardWaitForTargetsDart _gtkClipboardWaitForTargets;
   late final _GtkSelectionDataGetDataDart _gtkSelectionDataGetData;
   late final _GtkSelectionDataGetLengthDart _gtkSelectionDataGetLength;
   late final _GtkSelectionDataFreeDart _gtkSelectionDataFree;
@@ -231,10 +267,14 @@ class LinuxGtkClipboardManager implements ClipboardManager {
   late final _GtkClipboardSetWithDataDart _gtkClipboardSetWithData;
 
   static late _GtkSelectionDataSetDart _gtkSelectionDataSet;
+  static late _GtkSelectionDataGetTargetDart _gtkSelectionDataGetTarget;
 
   LinuxGtkClipboardManager() {
     _gtk = ffi.DynamicLibrary.open('libgtk-3.so.0');
-    _gdkAtomIntern = _gtk
+    _gdkAtomName = _gtk.lookupFunction<_GdkAtomNameNative, _GdkAtomNameDart>(
+      'gdk_atom_name',
+    );
+    _gtkAtomIntern = _gtk
         .lookupFunction<_GdkAtomInternNative, _GdkAtomInternDart>(
           'gdk_atom_intern',
         );
@@ -247,6 +287,11 @@ class LinuxGtkClipboardManager implements ClipboardManager {
           _GtkClipboardWaitForContentsNative,
           _GtkClipboardWaitForContentsDart
         >('gtk_clipboard_wait_for_contents');
+    _gtkClipboardWaitForTargets = _gtk
+        .lookupFunction<
+          _GtkClipboardWaitForTargetsNative,
+          _GtkClipboardWaitForTargetsDart
+        >('gtk_clipboard_wait_for_targets');
     _gtkSelectionDataGetData = _gtk
         .lookupFunction<
           _GtkSelectionDataGetDataNative,
@@ -274,55 +319,105 @@ class LinuxGtkClipboardManager implements ClipboardManager {
         .lookupFunction<_GtkSelectionDataSetNative, _GtkSelectionDataSetDart>(
           'gtk_selection_data_set',
         );
+    _gtkSelectionDataGetTarget = _gtk
+        .lookupFunction<
+          _GtkSelectionDataGetTargetNative,
+          _GtkSelectionDataGetTargetDart
+        >('gtk_selection_data_get_target');
   }
 
   @override
   ClipboardContent? getContent({Iterable<String>? types}) {
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
     final clipboard = _clipboard;
     if (clipboard == ffi.nullptr) return null;
-    for (final type in types ?? ClipboardMimeTypes.defaultTypes) {
-      for (final targetName in _targetNamesForType(type)) {
-        final target = _atom(targetName);
-        if (target == ffi.nullptr) continue;
-        final selectionData = _gtkClipboardWaitForContents(clipboard, target);
-        if (selectionData == ffi.nullptr) continue;
-        try {
-          final length = _gtkSelectionDataGetLength(selectionData);
-          if (length <= 0) continue;
-          final data = _gtkSelectionDataGetData(selectionData);
-          if (data == ffi.nullptr) continue;
-          return (
-            type: type,
-            data: Uint8List.fromList(data.asTypedList(length)),
-          );
-        } finally {
-          _gtkSelectionDataFree(selectionData);
-        }
+
+    final targets = calloc<ffi.Pointer<ffi.Pointer>>();
+    final nTargets = calloc<ffi.Int32>();
+    try {
+      if (_gtkClipboardWaitForTargets(clipboard, targets, nTargets) == 0) {
+        return null;
       }
+      final atomArray = targets.value;
+      try {
+        if (atomArray == ffi.nullptr || nTargets.value <= 0) return null;
+
+        final availableFormats = <String>{
+          for (var i = 0; i < nTargets.value; i++) ?_atomName(atomArray[i]),
+        };
+
+        for (final type in types) {
+          String? match;
+          for (final name in _targetNamesForType(type)) {
+            if (availableFormats.contains(name)) {
+              match = name;
+              break;
+            }
+          }
+          if (match == null) continue;
+
+          final target = _atom(match);
+          if (target == ffi.nullptr) continue;
+          final selectionData = _gtkClipboardWaitForContents(clipboard, target);
+          if (selectionData == ffi.nullptr) continue;
+          try {
+            final length = _gtkSelectionDataGetLength(selectionData);
+            if (length <= 0) continue;
+            final data = _gtkSelectionDataGetData(selectionData);
+            if (data == ffi.nullptr) continue;
+            return (
+              type: type,
+              data: Uint8List.fromList(data.asTypedList(length)),
+            );
+          } finally {
+            _gtkSelectionDataFree(selectionData);
+          }
+        }
+        return null;
+      } finally {
+        calloc.free(atomArray);
+      }
+    } finally {
+      calloc
+        ..free(targets)
+        ..free(nTargets);
     }
-    return null;
   }
 
   @override
-  bool setContent(ClipboardContent content) {
+  bool setContent(Iterable<ClipboardContent> contents) {
+    if (contents.isEmpty) return false;
     final clipboard = _clipboard;
     if (clipboard == ffi.nullptr) return false;
-    final id = _nextContentId++;
-    final targetNames = _targetNamesForType(
-      content.type,
-    ).map((targetName) => targetName.toNativeUtf8()).toList();
-    final targets = calloc<_GtkTargetEntry>(targetNames.length);
-    for (var i = 0; i < targetNames.length; i++) {
-      targets[i]
-        ..target = targetNames[i]
-        ..flags = 0
-        ..info = id;
+    final contentList = contents.toList();
+    final id = _nextEntryId++;
+    final targetNameMapping = <String, int>{};
+    for (int i = 0; i < contentList.length; i++) {
+      for (final targetName in _targetNamesForType(contentList[i].type)) {
+        if (!targetNameMapping.containsKey(targetName)) {
+          targetNameMapping[targetName] = i;
+        }
+      }
     }
-    _contents[id] = _LinuxClipboardEntry(content, targets, targetNames);
+    final nativeNames = <ffi.Pointer<Utf8>>[];
+    final targetEntries = targetNameMapping.entries.toList();
+    final targets = calloc<_GtkTargetEntry>(targetNameMapping.length);
+    for (var i = 0; i < targetNameMapping.length; i++) {
+      final name = targetEntries[i].key.toNativeUtf8();
+      nativeNames.add(name);
+      targets[i]
+        ..target = name
+        ..flags = 0
+        ..info = targetEntries[i].value;
+    }
+
+    _entries[id] = _LinuxClipboardEntry(contentList, targets, nativeNames);
+
     final result = _gtkClipboardSetWithData(
       clipboard,
       targets,
-      targetNames.length,
+      targetEntries.length,
       ffi.Pointer.fromFunction<_GtkClipboardGetFuncNative>(_getClipboardData),
       ffi.Pointer.fromFunction<_GtkClipboardClearFuncNative>(
         _clearClipboardData,
@@ -330,7 +425,7 @@ class LinuxGtkClipboardManager implements ClipboardManager {
       ffi.Pointer.fromAddress(id),
     );
     if (result == 0) {
-      _contents.remove(id)?.dispose();
+      _entries.remove(id)?.dispose();
       return false;
     }
     _gtkClipboardStore(clipboard);
@@ -346,9 +441,20 @@ class LinuxGtkClipboardManager implements ClipboardManager {
   ffi.Pointer _atom(String name) {
     final pointer = name.toNativeUtf8();
     try {
-      return _gdkAtomIntern(pointer, 0);
+      return _gtkAtomIntern(pointer, 0);
     } finally {
       calloc.free(pointer);
+    }
+  }
+
+  String? _atomName(ffi.Pointer atom) {
+    if (atom == ffi.nullptr) return null;
+    final namePtr = _gdkAtomName(atom);
+    try {
+      if (namePtr == ffi.nullptr) return null;
+      return namePtr.toDartString();
+    } finally {
+      calloc.free(namePtr);
     }
   }
 
@@ -358,26 +464,21 @@ class LinuxGtkClipboardManager implements ClipboardManager {
     int info,
     ffi.Pointer userData,
   ) {
-    final entry = _contents[info] ?? _contents[userData.address];
-    final content = entry?.content;
-    if (content == null) return;
-    final type = content.type.toNativeUtf8();
+    final entry = _entries[userData.address];
+    if (entry == null || info >= entry.contents.length) return;
+    final atom = _gtkSelectionDataGetTarget(selectionData);
+    final content = entry.contents[info];
     final data = calloc<ffi.Uint8>(content.data.length);
     try {
       data.asTypedList(content.data.length).setAll(0, content.data);
-      final atom = ffi.DynamicLibrary.open('libgtk-3.so.0')
-          .lookupFunction<_GdkAtomInternNative, _GdkAtomInternDart>(
-            'gdk_atom_intern',
-          )(type, 0);
       _gtkSelectionDataSet(selectionData, atom, 8, data, content.data.length);
     } finally {
       calloc.free(data);
-      calloc.free(type);
     }
   }
 
   static void _clearClipboardData(ffi.Pointer clipboard, ffi.Pointer userData) {
-    _contents.remove(userData.address)?.dispose();
+    _entries.remove(userData.address)?.dispose();
   }
 
   static List<String> _targetNamesForType(String type) {
@@ -390,10 +491,6 @@ class LinuxGtkClipboardManager implements ClipboardManager {
         return [ClipboardMimeTypes.jpeg, 'image/jpg'];
       case ClipboardMimeTypes.bmp:
         return [ClipboardMimeTypes.bmp, 'image/x-bmp', 'image/x-MS-bmp'];
-      case ClipboardMimeTypes.tiff:
-        return [ClipboardMimeTypes.tiff, 'image/tiff'];
-      case ClipboardMimeTypes.svg:
-        return [ClipboardMimeTypes.svg, 'image/svg'];
       case ClipboardMimeTypes.rtf:
         return [ClipboardMimeTypes.rtf, 'text/rtf'];
       case ClipboardMimeTypes.tar:

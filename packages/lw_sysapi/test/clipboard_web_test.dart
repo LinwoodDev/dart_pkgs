@@ -72,7 +72,7 @@ void main() {
 
     final manager = WebClipboardManager();
     final content = (type: customType, data: Uint8List.fromList([0, 255, 128]));
-    expect(await manager.setContent(content), isTrue);
+    expect(await manager.setContent([content]), isTrue);
     final item = items.toDart.single;
     expect(item.types.toDart.map((type) => type.toDart), [webType]);
     final read = await manager.getContent(types: [customType, textType]);
@@ -93,13 +93,12 @@ void main() {
 
     disableCustomFormats();
     final fallback = (type: customType, data: Uint8List.fromList([0]));
-    expect(await manager.setContent(fallback), isTrue);
+    expect(await manager.setContent([fallback]), isTrue);
     expect(fallbackText, lookalikeText);
     final restored = await manager.getContent(types: [customType, textType]);
     expect(restored?.type, customType);
     expect(restored?.data, fallback.data);
   }, skip: !supportsClipboardItemType('web $customType'));
-
   for (final customFormats in [true, false]) {
     test(
       'paste handles the text fallback with custom formats $customFormats',

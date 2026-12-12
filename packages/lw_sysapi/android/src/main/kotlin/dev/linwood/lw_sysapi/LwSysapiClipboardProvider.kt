@@ -1,79 +1,192 @@
 package dev.linwood.lw_sysapi
 
+import android.content.ClipDescription.compareMimeTypes
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.io.FileNotFoundException
-import java.io.IOException
-import java.io.OutputStream
 import java.util.UUID
 
+
 class LwSysapiClipboardProvider : ContentProvider() {
-  data class ClipboardEntry(val mimeType: String, val data: ByteArray)
 
-  companion object {
-    private val entries = mutableMapOf<String, ClipboardEntry>()
+    data class ClipboardItemFormat(val mimeType: String, val data: ByteArray)
 
-    fun add(mimeType: String, data: ByteArray): String {
-      val id = UUID.randomUUID().toString()
-      entries[id] = ClipboardEntry(mimeType, data)
-      return id
+    companion object {
+        private const val CLIP_DIR_NAME = "lw_sysapi_clipboard"
+
+        private const val METADATA_NAME = "meta.json"
+
+        private const val MIMETYPES_JSON_KEY = "mimeTypes"
+
+        @Volatile
+        private var clipboardDir: File? = null
+
+        @Synchronized
+        fun add(context: Context, formats: List<ClipboardItemFormat>): String {
+            val clipboardDir = getOrCreateClipboardDir(context)
+            val id = UUID.randomUUID().toString()
+            val entryDir = File(clipboardDir, id).apply { mkdir() }
+            val mimes = mutableListOf<String>()
+            for (format in formats) {
+                File(entryDir, encodeMimeType(format.mimeType)).writeBytes(format.data)
+                mimes.add(format.mimeType)
+            }
+            val obj = JSONObject()
+                .put(MIMETYPES_JSON_KEY, JSONArray(mimes))
+            entryDir.resolve(METADATA_NAME)
+                .writeText(obj.toString())
+            return id
+        }
+
+        @Synchronized
+        private fun getOrCreateClipboardDir(context: Context): File =
+            clipboardDir ?: File(context.cacheDir, CLIP_DIR_NAME)
+                .apply { mkdirs() }.also { clipboardDir = it }
+
+        @Synchronized
+        private fun getEntryDir(uri: Uri): File? {
+            if (clipboardDir == null) return null
+            val id = uri.lastPathSegment ?: return null
+            if (id.contains("..")) return null
+            return File(clipboardDir, id).takeIf {
+                it.isDirectory
+            }
+        }
+
+        @Synchronized
+        private fun getPrimaryMime(entryDir: File): String? {
+            return try {
+                JSONObject(File(entryDir, METADATA_NAME).readText())
+                    .getJSONArray(MIMETYPES_JSON_KEY).getString(0)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun encodeMimeType(mimeType: String): String {
+            return mimeType.replace("/", "%2F")
+        }
     }
 
-    fun get(uri: Uri): ClipboardEntry? = entries[uri.lastPathSegment]
-  }
-
-  override fun onCreate(): Boolean = true
-
-  override fun getType(uri: Uri): String? = get(uri)?.mimeType
-
-  override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? {
-    val mimeType = get(uri)?.mimeType ?: return null
-    return if (android.content.ClipDescription.compareMimeTypes(mimeType, mimeTypeFilter)) {
-      arrayOf(mimeType)
-    } else {
-      null
+    override fun onCreate(): Boolean {
+        if (context != null) {
+            getOrCreateClipboardDir(context!!)
+            return true
+        }
+        return false
     }
-  }
 
-  override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-    if (!mode.contains("r")) throw FileNotFoundException(uri.toString())
-    val entry = get(uri) ?: throw FileNotFoundException(uri.toString())
-    val pipe = ParcelFileDescriptor.createPipe()
-    Thread {
-      writeClipboardStream(ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]), entry.data)
-    }.start()
-    return pipe[0]
-  }
+    override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? {
+        val entryDir = getEntryDir(uri) ?: return null
+        val mimes = JSONObject(File(entryDir, METADATA_NAME).readText())
+            .getJSONArray(MIMETYPES_JSON_KEY)
+        val mimeList = mutableListOf<String>()
+        for (i in 0 until mimes.length()) {
+            val mime = mimes.getString(i)
+            if (compareMimeTypes(mime, mimeTypeFilter))
+                mimeList.add(mime)
+        }
+        if (mimeList.isEmpty()) return null
+        return mimeList.toTypedArray()
+    }
 
-  override fun query(
-    uri: Uri,
-    projection: Array<out String>?,
-    selection: String?,
-    selectionArgs: Array<out String>?,
-    sortOrder: String?,
-  ): Cursor? = null
 
-  override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun openTypedAssetFile(
+        uri: Uri,
+        mimeTypeFilter: String,
+        opts: Bundle?,
+    ): AssetFileDescriptor {
+        val entryDir = getEntryDir(uri) ?: throw FileNotFoundException(uri.toString())
+        val mimes = JSONObject(File(entryDir, METADATA_NAME).readText())
+            .getJSONArray(MIMETYPES_JSON_KEY)
+        for (i in 0 until mimes.length()) {
+            val mime = mimes.getString(i)
+            if (compareMimeTypes(mime, mimeTypeFilter))
+                return AssetFileDescriptor(
+                    ParcelFileDescriptor.open(
+                        File(entryDir, encodeMimeType(mime)),
+                        ParcelFileDescriptor.MODE_READ_ONLY
+                    ),
+                    0,
+                    AssetFileDescriptor.UNKNOWN_LENGTH
+                )
+        }
+        throw FileNotFoundException(uri.toString())
+    }
 
-  override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun getType(uri: Uri): String? {
+        val entryDir = getEntryDir(uri) ?: return null
+        return getPrimaryMime(entryDir)
+    }
 
-  override fun update(
-    uri: Uri,
-    values: ContentValues?,
-    selection: String?,
-    selectionArgs: Array<out String>?,
-  ): Int = 0
-}
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (!mode.contains("r")) throw FileNotFoundException(uri.toString())
+        val entryDir = getEntryDir(uri) ?: throw FileNotFoundException(uri.toString())
+        val mime = getPrimaryMime(entryDir) ?: throw FileNotFoundException(uri.toString())
+        return ParcelFileDescriptor.open(
+            File(entryDir, encodeMimeType(mime)),
+            ParcelFileDescriptor.MODE_READ_ONLY
+        )
+    }
 
-// Clipboard previews may close their end of the pipe before consuming all the data.
-// An uncaught IOException here would terminate the app from the writer thread.
-internal fun writeClipboardStream(output: OutputStream, data: ByteArray) {
-  try {
-    output.use { it.write(data) }
-  } catch (_: IOException) {
-    // The reader disconnected; the stream is closed by use even when writing fails.
-  }
+    override fun query(
+        uri: Uri,
+        projection: Array<out String?>?,
+        queryArgs: Bundle?,
+        cancellationSignal: CancellationSignal?
+    ): Cursor? {
+        val entryDir = getEntryDir(uri) ?: return null
+        val columns = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        return MatrixCursor(columns).apply {
+            newRow().apply {
+                for (column in columns) {
+                    when (column) {
+                        OpenableColumns.DISPLAY_NAME -> add(uri.lastPathSegment)
+                        OpenableColumns.SIZE -> {
+                            val mime = getPrimaryMime(entryDir)
+                            if (mime != null)
+                                add(File(entryDir, encodeMimeType(mime)).length())
+                            else add(null)
+                        }
+
+                        else -> add(null)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? {
+        return query(uri, projection, Bundle.EMPTY, null)
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
+        0
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int = 0
 }

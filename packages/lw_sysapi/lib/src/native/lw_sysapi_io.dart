@@ -39,7 +39,7 @@ class AndroidClipboardManager implements ClipboardManager {
     if (types.isEmpty) return null;
     final result = await _platform.invokeMapMethod<String, Object?>(
       'readClipboard',
-      {'types': types},
+      {'types': types.toList()},
     );
     if (result == null) return null;
     final type = result['type'];
@@ -76,7 +76,7 @@ class AppleClipboardManager implements ClipboardManager {
     if (types.isEmpty) return null;
     final result = await _platform.invokeMapMethod<String, Object?>(
       'readClipboard',
-      {'types': types},
+      {'types': types.toList()},
     );
     if (result == null) return null;
     final type = result['type'];
@@ -87,10 +87,10 @@ class AppleClipboardManager implements ClipboardManager {
 
   @override
   Future<bool> setContent(Iterable<ClipboardContent> contents) async {
+    // TODO: implement multiple formats for Apple
     final result = await _platform.invokeMethod<bool>('writeClipboard', {
-      'contents': [
-        for (final c in contents) {'type': c.type, 'data': c.data},
-      ],
+      'type': contents.first.type,
+      'data': contents.first.data,
     });
     return result ?? false;
   }

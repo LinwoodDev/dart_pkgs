@@ -31,6 +31,34 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
     private var context: Context? = null
     private var dropTarget: LwSysapiDropTarget? = null
 
+    private val DEFAULT_TYPES = listOf(
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "image/tiff",
+        "image/bmp",
+        "application/pdf",
+        "image/svg+xml",
+        "text/plain",
+        "text/html",
+        "application/json",
+        "text/csv",
+        "application/rtf",
+        "application/zip",
+        "application/gzip",
+        "application/x-tar",
+        "application/x-7z-compressed",
+        "image/x-icon",
+        "image/heic",
+        "image/heif",
+        "image/avif",
+        "audio/mpeg",
+        "audio/wav",
+        "video/mp4",
+        "video/webm",
+    )
+
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
         fileDialogs = LwSysapiFileDialogs(flutterPluginBinding.applicationContext)
@@ -121,41 +149,53 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
         if (contents.isEmpty()) return false
         val currentContext = context ?: return false
         val manager = currentContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val mimeToItem = mutableMapOf<String, ClipData.Item>()
-        for ((type, data) in contents) {
-            mimeToItem[type] = when (type) {
-                "text/plain" -> {
-                    val text = String(data, Charsets.UTF_8)
-                    ClipData.Item(text)
-                }
 
-                "text/html" -> {
-                    val htmlText = String(data, Charsets.UTF_8)
-                    val plainText =
-                        Html.fromHtml(htmlText, Html.FROM_HTML_MODE_LEGACY).toString()
-                    ClipData.Item(plainText, htmlText)
-                }
+        val html = contents["text/html"]?.let { String(it, Charsets.UTF_8) }
+        var text = contents["text/plain"]?.let { String(it, Charsets.UTF_8) }
+        if (text == null && html != null) {
+            text = Html.fromHtml(
+                html,
+                Html.FROM_HTML_MODE_LEGACY
+            ).toString()
+        }
 
-                else -> {
-                    val id = LwSysapiClipboardProvider.add(type, data)
-                    val uri = Uri.Builder()
-                        .scheme("content")
-                        .authority("${currentContext.packageName}.lw_sysapi_clipboard")
-                        .appendPath(id)
-                        .build()
-                    ClipData.Item(uri)
-                }
+        // All non-text formats become one multi-format provider entry
+        val binaries = contents.entries
+            .filter { it.key != "text/plain" && it.key != "text/html" }
+            .map { LwSysapiClipboardProvider.ClipboardItemFormat(it.key, it.value) }
+
+        val entryUri = if (binaries.isNotEmpty()) {
+            try {
+                val id = LwSysapiClipboardProvider.add(
+                    currentContext,
+                    binaries
+                )
+                Uri.Builder()
+                    .scheme("content")
+                    .authority("${currentContext.packageName}.lw_sysapi_clipboard")
+                    .appendPath(id)
+                    .build()
+            } catch (_: Exception) {
+                null
             }
-        }
-        if (mimeToItem.isEmpty()) return false
-        val items = mimeToItem.values
+        } else null
+
+        if (text == null && entryUri == null) return false
+
+        val item = ClipData.Item(text, html, null, entryUri)
+        // deliberately hides custom MIME-types in advertisement, as the Samsung-Keyboard clipboard history invalidates the clip
+        // if any MIME-Type is advertised that the app being served to does not unrecognized. No external app will recognize "application/x-",
+        // therefore those formats are hidden from Samsung-Keyboard.
+        // ClipDescription#filterMimeTypes and ClipDescription will NOT show any "application/x-" MIME-Types.
+        // They can be discovered via ContentResolver#getStreamTypes and used via ContentResolver#openTypedAssetFileDescriptor
+        val advertisedMimes =
+            contents.keys.filter { !it.startsWith("application/x-") }.toTypedArray()
         val clip = ClipData(
-            ClipDescription("lw_sysapi", mimeToItem.keys.toTypedArray()),
-            items.first(),
+            ClipDescription(
+                "lw_sysapi",
+                advertisedMimes
+            ), item
         )
-        for (item in items.drop(1)) {
-            clip.addItem(item)
-        }
         manager.setPrimaryClip(clip)
         return true
     }
@@ -164,68 +204,69 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
         val currentContext = context ?: return null
         val manager = currentContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = manager.primaryClip ?: return null
-        val description = manager.primaryClipDescription ?: return null
-        val requestedTypes = types ?: listOf(
-            "image/png",
-            "image/jpeg",
-            "image/gif",
-            "image/webp",
-            "image/tiff",
-            "image/bmp",
-            "application/pdf",
-            "image/svg+xml",
-            "text/plain",
-            "text/html",
-            "application/json",
-            "text/csv",
-            "application/rtf",
-            "application/zip",
-            "application/gzip",
-            "application/x-tar",
-            "application/x-7z-compressed",
-            "image/x-icon",
-            "image/heic",
-            "image/heif",
-            "image/avif",
-            "audio/mpeg",
-            "audio/wav",
-            "video/mp4",
-            "video/webm",
-        )
-        for (type in requestedTypes) {
-            if (!hasClipboardMimeType(description, type)) continue
+
+        val requestedTypes = types ?: DEFAULT_TYPES
+        val advertisedTypes = (0 until clip.description.mimeTypeCount)
+            .map { clip.description.getMimeType(it) }
+        val availableTypesPerUri = mutableMapOf<Uri, List<String>>()
+
+        for (requestedType in requestedTypes) {
+            val matchesAdvertised =
+                advertisedTypes.any { ClipDescription.compareMimeTypes(it, requestedType) }
+            if (!matchesAdvertised && !isCustomClipboardType(requestedType)) continue
+
             for (i in 0 until clip.itemCount) {
                 val item = clip.getItemAt(i)
-                if (type == "text/plain") {
-                    item.coerceToText(currentContext)?.let {
-                        return mapOf(
-                            "type" to type,
-                            "data" to it.toString().toByteArray(Charsets.UTF_8)
-                        )
+
+                if (requestedType == "text/plain") {
+                    item.text?.let {
+                        return mapOf("type" to requestedType, "data" to it.toString().toByteArray())
                     }
                 }
-                if (type == "text/html") {
+
+                if (requestedType == "text/html") {
                     item.htmlText?.let {
-                        return mapOf("type" to type, "data" to it.toByteArray(Charsets.UTF_8))
+                        return mapOf("type" to requestedType, "data" to it.toByteArray())
                     }
                 }
+
                 val uri = item.uri ?: continue
-                val uriType = currentContext.contentResolver.getType(uri)
-                if (uriType != null && !ClipDescription.compareMimeTypes(uriType, type)) continue
-                val data = currentContext.contentResolver.openInputStream(uri)?.use {
-                    it.readBytes()
-                } ?: continue
-                return mapOf("type" to type, "data" to data)
+                try {
+                    if (!matchesAdvertised) {
+                        // cache available types per item as it's expensive
+                        val available = availableTypesPerUri.getOrPut(uri) {
+                            runCatching {
+                                currentContext.contentResolver.getStreamTypes(uri, "*/*")
+                            }.getOrNull().orEmpty().toList()
+                        }
+                        if (available.none {
+                                ClipDescription.compareMimeTypes(
+                                    it,
+                                    requestedType
+                                )
+                            }) continue
+                    }
+                    val pfd =
+                        currentContext.contentResolver.openTypedAssetFileDescriptor(
+                            uri,
+                            requestedType,
+                            null
+                        )
+                            ?: continue
+                    pfd.use {
+                        val data = it.createInputStream().use { s -> s.readBytes() }
+                        return mapOf("type" to requestedType, "data" to data)
+                    }
+                } catch (_: Exception) {
+                    continue
+                }
             }
         }
         return null
     }
 
-    private fun hasClipboardMimeType(description: ClipDescription, mimeType: String): Boolean {
-        if (description.hasMimeType(mimeType)) return true
-        val slashIndex = mimeType.indexOf("/")
-        if (slashIndex <= 0) return false
-        return description.hasMimeType("${mimeType.substring(0, slashIndex)}/*")
+    private fun isCustomClipboardType(mimeType: String): Boolean {
+        return mimeType.startsWith("application/x-")
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {

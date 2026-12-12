@@ -46,10 +46,10 @@ walks the typed document tree, and runs on native platforms and web.
 
 ## Regenerating
 
-The package pins:
+The package uses:
 
 - `flutter_rust_bridge` `2.13.0`
-- `onenote_parser` `2.0.0`
+- `onenote_parser` `2.1.1`
 
 After changing Rust APIs, run:
 

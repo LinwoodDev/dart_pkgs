@@ -1,0 +1,12 @@
+{
+  "clickToSet": "คลิกเพื่อตั้งค่า",
+  "pressAnyKey": "กดปุ่มใดก็ได้…",
+  "controlKey": "Ctrl",
+  "shiftKey": "Shift",
+  "altKey": "Alt",
+  "metaKey": "Meta",
+  "reset": "รีเซ็ต",
+  "spaceKey": "แป้นเว้นวรรค",
+  "mediaTrackPreviousKey": "แทร็กก่อนหน้า",
+  "mediaTrackNextKey": "แทร็กถัดไป"
+}

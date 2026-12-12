@@ -29,7 +29,7 @@ class OffsetListTile extends StatelessWidget {
     this.yLabel,
     this.contentPadding,
     this.inline,
-    this.trimTrailingZeros = false,
+    this.trimTrailingZeros = true,
     this.spacing = 4,
     this.titleSpacing = 16,
     this.min = double.negativeInfinity,
@@ -38,22 +38,14 @@ class OffsetListTile extends StatelessWidget {
        assert(spacing >= 0 && titleSpacing >= 0),
        assert(min <= max);
 
-  int _digits(double number) {
-    if (!trimTrailingZeros) return fractionDigits;
-    final text = number
-        .toStringAsFixed(fractionDigits)
-        .replaceFirst(RegExp(r'0+$'), '');
-    final point = text.indexOf('.');
-    return point < 0 ? 0 : text.length - point - 1;
-  }
-
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       Widget field(bool x) => NumberInput(
         key: ValueKey(x),
         value: x ? value.dx : value.dy,
-        fractionDigits: _digits(x ? value.dx : value.dy),
+        fractionDigits: fractionDigits,
+        trimTrailingZeros: trimTrailingZeros,
         roundValues: true,
         min: min,
         max: max,

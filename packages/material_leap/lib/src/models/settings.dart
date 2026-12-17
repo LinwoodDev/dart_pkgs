@@ -2,6 +2,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_leap/src/api/full_screen.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../widgets/window.dart' show isWindow;
+
 mixin LeapSettings {
   bool get nativeTitleBar;
 }
@@ -18,10 +20,16 @@ class WindowState {
   }
 }
 
-class WindowCubit extends Cubit<WindowState> with WindowListener {
+class WindowCubit extends Cubit<WindowState> {
+  Window? _window;
+  ListenerId? _listener;
+
   WindowCubit({required bool fullScreen})
     : super(WindowState(fullScreen: fullScreen)) {
-    windowManager.addListener(this);
+    if (isWindow) {
+      _window = WindowManager.instance.getCurrent();
+      _listener = _window?.addListener(_onWindowEvent);
+    }
   }
 
   @override
@@ -30,27 +38,30 @@ class WindowCubit extends Cubit<WindowState> with WindowListener {
     return super.close();
   }
 
-  @override
-  void onWindowEnterFullScreen() {
-    emit(state.withFullScreen(true));
-  }
-
-  @override
-  void onWindowLeaveFullScreen() {
-    emit(state.withFullScreen(false));
+  void _onWindowEvent(WindowEvent event) {
+    if (isClosed) return;
+    switch (event) {
+      case WindowEnteredFullScreenEvent():
+        if (!state.fullScreen) emit(state.withFullScreen(true));
+      case WindowExitedFullScreenEvent():
+        if (state.fullScreen) emit(state.withFullScreen(false));
+      default:
+        break;
+    }
   }
 
   void dispose() {
-    windowManager.removeListener(this);
+    final listener = _listener;
+    if (listener != null) _window?.removeListener(listener);
+    _listener = null;
+    _window?.dispose();
+    _window = null;
   }
 
-  Future<void> changeFullScreen(bool value, [bool modify = true]) async {
-    if (modify) setFullScreen(value);
+  Future<void> changeFullScreen(bool value, [bool modify = true]) {
     emit(state.withFullScreen(value));
+    return modify ? setFullScreen(value) : Future.value();
   }
 
-  Future<void> toggleFullScreen() async {
-    setFullScreen(!state.fullScreen);
-    emit(state.withFullScreen(!state.fullScreen));
-  }
+  Future<void> toggleFullScreen() => changeFullScreen(!state.fullScreen);
 }

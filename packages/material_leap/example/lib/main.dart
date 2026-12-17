@@ -8,11 +8,12 @@ import 'package:window_manager/window_manager.dart';
 import 'dialogs.dart';
 import 'widgets.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   if (isWindow) {
-    await windowManager.ensureInitialized();
-    await windowManager.setTitleBarStyle(TitleBarStyle.hidden);
+    final window = WindowManager.instance.getCurrent();
+    window?.titleBarStyle = TitleBarStyle.hidden;
+    window?.dispose();
   }
   runApp(const MyApp());
 }

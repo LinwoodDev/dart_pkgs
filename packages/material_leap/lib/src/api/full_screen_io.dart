@@ -8,7 +8,12 @@ Future<bool> isFullScreen() async {
   if (Platform.isAndroid || Platform.isIOS) {
     return isFullscreen;
   } else {
-    return windowManager.isFullScreen();
+    final window = WindowManager.instance.getCurrent();
+    try {
+      return window?.isFullScreen ?? false;
+    } finally {
+      window?.dispose();
+    }
   }
 }
 
@@ -29,6 +34,11 @@ Future<void> setFullScreen(bool fullScreen) async {
       isFullscreen = false;
     }
   } else {
-    await windowManager.setFullScreen(fullScreen);
+    final window = WindowManager.instance.getCurrent();
+    try {
+      window?.isFullScreen = fullScreen;
+    } finally {
+      window?.dispose();
+    }
   }
 }

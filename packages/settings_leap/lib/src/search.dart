@@ -2,6 +2,9 @@ import 'package:flutter/widgets.dart';
 
 import 'model.dart';
 
+/// Relative route path for a page ID, e.g. inputs.mouse becomes inputs/mouse.
+String settingsLeapPagePath(String id) => id.replaceAll('.', '/');
+
 final class SettingsLeapTree<S> {
   const SettingsLeapTree(
     this.pages, {
@@ -12,6 +15,23 @@ final class SettingsLeapTree<S> {
   final Map<String, SettingsLeapPage<S>> pages;
   final SettingsLeapAppBarBuilder<S>? appBarBuilder;
   final SettingsLeapTextNormalizer normalizer;
+
+  /// All page IDs in declaration order, including nested and disabled pages.
+  /// Route registration does not need a build context or current settings.
+  Iterable<String> get pageIds {
+    Iterable<String> visit(
+      Map<String, SettingsLeapPage<S>> entries,
+      String prefix,
+    ) sync* {
+      for (final entry in entries.entries) {
+        final id = '$prefix${entry.key}';
+        yield id;
+        yield* visit(entry.value.children, '$id.');
+      }
+    }
+
+    return visit(pages, '');
+  }
 
   List<SettingsLeapFlatNode<S>> flatten(
     BuildContext context,

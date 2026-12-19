@@ -183,31 +183,66 @@ SettingsLeapMultiSelectSetting<AppSettings, String>(
 );
 ```
 
+## Dialogs and existing pages
+
+Use the dialog navigator to keep the current screen open behind settings.
+The view switches to a single column below 800 logical pixels in dialogs and
+600 on standalone screens. Set `compactWidth` to override the breakpoint.
+
+```dart
+await showSettingsLeapDialog<void>(
+  context: context,
+  child: SettingsLeapView(tree: tree, state: settings, isDialog: true),
+);
+```
+
+You can reuse existing page widgets alongside generated pages. For example,
+an app with a `SettingsView` enum can build its tree from the enum values.
+
+```dart
+final tree = SettingsLeapTree<AppSettings>({
+  for (final view in SettingsView.values)
+    view.name: SettingsLeapPage(
+      displayName: view.getLocalizedName,
+      icon: view.icon.light,
+      builder: (context, state, inView) => view.buildContent(inView: inView),
+    ),
+});
+```
+
+Custom pages provide their own app bar. Allow a back button when the nested
+navigator can pop. For custom links, `SettingsLeapDialogNavigator.maybePush(context, page)`
+returns false outside the dialog so the app can use its own router.
+
 ## Routing
 
-`SettingsLeapView` can delegate page opening to your app router without depending on a routing package.
+Register each page from `tree.pageIds`, including nested pages. The router
+stays in the app. For example, with go_router use the following child routes
+under `/settings`.
 
 ```dart
-SettingsLeapView(
-  tree: tree,
-  state: settings,
-  onOpenPage: (context, id, page, focusedId) {
-    // For example with go_router:
-    // context.go('/settings/$id', extra: focusedId);
-  },
-);
+for (final id in tree.pageIds)
+  GoRoute(
+    path: settingsLeapPagePath(id),
+    builder: (context, state) => SettingsDetailsPage(
+      id: id,
+      focusedId: state.extra is String ? state.extra as String : null,
+    ),
+  ),
 ```
 
-When rendering routed pages yourself, pass the same id and optional focus target to `SettingsLeapGeneratedPage`.
+Use the same path conversion in the standalone view's `onOpenPage` callback.
 
 ```dart
-SettingsLeapGeneratedPage(
-  page: tree.pages[id]!,
-  pageId: id,
-  focusedId: focusedId,
-  state: settings,
-);
+onOpenPage: (context, id, page, focusedId) {
+  context.go('/settings/${settingsLeapPagePath(id)}', extra: focusedId);
+},
 ```
+
+Resolve the full ID with `tree.pageById(id)` and pass the page, ID, focus target,
+state and `tree.appBarBuilder` to `SettingsLeapGeneratedPage`. Apps using
+Material Leap window controls can set `appBarBuilder: settingsLeapWindowAppBar<SettingsCubit, AppSettings>`
+once on the tree. A page's own builder takes precedence.
 
 ## Search
 

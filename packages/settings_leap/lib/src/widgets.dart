@@ -15,6 +15,25 @@ typedef SettingsLeapPageOpener<S> =
       String? focusedId,
     );
 
+/// Tree-level app bar builder for apps that use Material Leap window controls.
+/// Embedded pages use a regular app bar so they can navigate within the dialog.
+PreferredSizeWidget settingsLeapWindowAppBar<
+  C extends LeapSettingsBlocBaseMixin<S>,
+  S extends LeapSettings
+>(
+  BuildContext context,
+  S state,
+  bool inView,
+  Widget title,
+  List<Widget>? actions,
+) => inView
+    ? AppBar(
+        title: title,
+        backgroundColor: Colors.transparent,
+        actions: actions,
+      )
+    : WindowTitleBar<C, S>(title: title, actions: actions ?? const []);
+
 /// Opens a settings view in a dialog with its own page stack.
 Future<T?> showSettingsLeapDialog<T>({
   required BuildContext context,
@@ -74,11 +93,35 @@ class SettingsLeapDialogNavigator extends StatefulWidget {
         null) {
       return false;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => _withDismissAction(context, page),
-      ),
+    // Dialog pages normally paint on the shared dialog surface. Give each
+    // pushed page its own surface while both routes are visible.
+    Widget buildPage(BuildContext context) => ColoredBox(
+      color:
+          DialogTheme.of(context).backgroundColor ??
+          Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: _withDismissAction(context, page),
     );
+
+    // Avoid cross-fading two sets of controls in the narrow dialog.
+    final route = Theme.of(context).platform == TargetPlatform.android
+        ? PageRouteBuilder<void>(
+            pageBuilder: (context, animation, secondaryAnimation) =>
+                buildPage(context),
+            transitionsBuilder:
+                (context, animation, secondaryAnimation, child) =>
+                    SlideTransition(
+                      textDirection: Directionality.of(context),
+                      position: animation.drive(
+                        Tween(
+                          begin: const Offset(1, 0),
+                          end: Offset.zero,
+                        ).chain(CurveTween(curve: Curves.easeOutCubic)),
+                      ),
+                      child: child,
+                    ),
+          )
+        : MaterialPageRoute<void>(builder: buildPage);
+    Navigator.of(context).push(route);
     return true;
   }
 
@@ -162,7 +205,7 @@ class SettingsLeapView<S> extends StatefulWidget {
     this.onOpenPage,
     this.isDialog = false,
     this.closeButton,
-    this.compactWidth = 600,
+    double? compactWidth,
     this.emptySearch,
     this.emptySearchText = 'No results',
     this.searchFieldMargin = const EdgeInsets.all(16),
@@ -174,7 +217,8 @@ class SettingsLeapView<S> extends StatefulWidget {
       right: 16,
       bottom: 8,
     ),
-  });
+  }) : compactWidth =
+           compactWidth ?? (isDialog ? 800 : LeapBreakpoints.compact);
 
   final SettingsLeapTree<S> tree;
   final S state;
@@ -416,34 +460,36 @@ class _SettingsLeapViewState<S> extends State<SettingsLeapView<S>> {
       onOpenPage(context, id, page, focusedId);
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => SettingsLeapDialogNavigator._withDismissAction(
-          context,
-          ValueListenableBuilder<S>(
-            valueListenable: _stateNotifier,
-            builder: (context, state, child) => SettingsLeapGeneratedPage<S>(
-              page: page,
-              pageId: id,
-              state: state,
-              focusedId: focusedId,
-              appBarBuilder: widget.tree.appBarBuilder,
-              inView: widget.isDialog,
-              cardMargin: widget.cardMargin,
-              cardPadding: widget.cardPadding,
-              sectionTitlePadding: widget.sectionTitlePadding,
-            ),
-          ),
-        ),
+    final child = ValueListenableBuilder<S>(
+      valueListenable: _stateNotifier,
+      builder: (context, state, child) => SettingsLeapGeneratedPage<S>(
+        page: page,
+        pageId: id,
+        state: state,
+        focusedId: focusedId,
+        appBarBuilder: widget.tree.appBarBuilder,
+        inView: widget.isDialog,
+        cardMargin: widget.cardMargin,
+        cardPadding: widget.cardPadding,
+        sectionTitlePadding: widget.sectionTitlePadding,
       ),
     );
+    if (!SettingsLeapDialogNavigator.maybePush(context, child)) {
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => child));
+    }
   }
 
   Widget _buildCloseButton(BuildContext context) {
     return IconButton.outlined(
       icon: const PhosphorIcon(PhosphorIconsLight.x),
       tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-      onPressed: () => Navigator.of(context).maybePop(),
+      onPressed:
+          context
+              .dependOnInheritedWidgetOfExactType<_SettingsLeapDialogScope>()
+              ?.onDismiss ??
+          () => Navigator.of(context).maybePop(),
     );
   }
 

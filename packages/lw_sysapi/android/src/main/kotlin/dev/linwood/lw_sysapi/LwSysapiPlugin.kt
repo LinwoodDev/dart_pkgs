@@ -17,6 +17,11 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
 import io.flutter.plugin.common.MethodChannel.Result
 import io.flutter.plugin.common.PluginRegistry.ActivityResultListener
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 
 /** LwSysapiPlugin */
@@ -26,6 +31,8 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
     /// This local reference serves to register the plugin with the Flutter Engine and unregister it
     /// when the Flutter Engine is detached from the Activity
     private lateinit var channel: MethodChannel
+
+    private var ioScope: CoroutineScope? = null
     private var fileDialogs: LwSysapiFileDialogs? = null
     private var act: Activity? = null
     private var context: Context? = null
@@ -61,6 +68,7 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
+        ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         fileDialogs = LwSysapiFileDialogs(flutterPluginBinding.applicationContext)
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "linwood.dev/lw_sysapi")
         channel.setMethodCallHandler(this)
@@ -102,17 +110,21 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
         if (call.method == "getDisplayMetrics") {
             result.success(getDisplayMetrics())
         } else if (call.method == "writeClipboard") {
-            val contentsRaw = call.argument<List<Map<String, Any?>>>("contents")
-            val contents = mutableMapOf<String, ByteArray>()
-            for (entry in contentsRaw.orEmpty()) {
-                val type = entry["type"] as? String ?: continue
-                val data = entry["data"] as? ByteArray ?: continue
-                contents.putIfAbsent(type, data)
+            ioScope?.launch {
+                val contentsRaw = call.argument<List<Map<String, Any?>>>("contents")
+                val contents = mutableMapOf<String, ByteArray>()
+                for (entry in contentsRaw.orEmpty()) {
+                    val type = entry["type"] as? String ?: continue
+                    val data = entry["data"] as? ByteArray ?: continue
+                    contents.putIfAbsent(type, data)
+                }
+                result.success(writeClipboard(contents))
             }
-            result.success(writeClipboard(contents))
         } else if (call.method == "readClipboard") {
-            val types = call.argument<List<String>>("types")
-            result.success(readClipboard(types))
+            ioScope?.launch {
+                val types = call.argument<List<String>>("types")
+                result.success(readClipboard(types))
+            }
         } else {
             result.notImplemented()
         }
@@ -145,13 +157,17 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean =
         fileDialogs?.onActivityResult(requestCode, resultCode, data) ?: false
 
-    private fun writeClipboard(contents: Map<String, ByteArray>): Boolean {
-        if (contents.isEmpty()) return false
-        val currentContext = context ?: return false
+    private fun writeClipboard(contents: Map<String, ByteArray>): List<String> {
+        if (contents.isEmpty()) return emptyList()
+        val currentContext = context ?: return emptyList()
         val manager = currentContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val written = mutableListOf<String>()
 
         val html = contents["text/html"]?.let { String(it, Charsets.UTF_8) }
         var text = contents["text/plain"]?.let { String(it, Charsets.UTF_8) }
+        if (text != null) written.add("text/plain")
+        if (html != null) written.add("text/html")
+
         if (text == null && html != null) {
             text = Html.fromHtml(
                 html,
@@ -163,7 +179,6 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
         val binaries = contents.entries
             .filter { it.key != "text/plain" && it.key != "text/html" }
             .map { LwSysapiClipboardProvider.ClipboardItemFormat(it.key, it.value) }
-
         val entryUri = if (binaries.isNotEmpty()) {
             try {
                 val id = LwSysapiClipboardProvider.add(
@@ -179,8 +194,8 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
                 null
             }
         } else null
-
-        if (text == null && entryUri == null) return false
+        if (entryUri != null) written.addAll(binaries.map { it.mimeType })
+        if (written.isEmpty()) return emptyList()
 
         val item = ClipData.Item(text, html, null, entryUri)
         // deliberately hides custom MIME-types in advertisement, as the Samsung-Keyboard clipboard history invalidates the clip
@@ -197,7 +212,7 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
             ), item
         )
         manager.setPrimaryClip(clip)
-        return true
+        return written
     }
 
     private fun readClipboard(types: List<String>?): Map<String, Any>? {
@@ -216,22 +231,25 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
             if (!matchesAdvertised && !isCustomClipboardType(requestedType)) continue
 
             for (i in 0 until clip.itemCount) {
-                val item = clip.getItemAt(i)
-
-                if (requestedType == "text/plain") {
-                    item.text?.let {
-                        return mapOf("type" to requestedType, "data" to it.toString().toByteArray())
-                    }
-                }
-
-                if (requestedType == "text/html") {
-                    item.htmlText?.let {
-                        return mapOf("type" to requestedType, "data" to it.toByteArray())
-                    }
-                }
-
-                val uri = item.uri ?: continue
                 try {
+                    val item = clip.getItemAt(i)
+
+                    if (requestedType == "text/plain") {
+                        item.text?.let {
+                            return mapOf(
+                                "type" to requestedType,
+                                "data" to it.toString().toByteArray()
+                            )
+                        }
+                    }
+
+                    if (requestedType == "text/html") {
+                        item.htmlText?.let {
+                            return mapOf("type" to requestedType, "data" to it.toByteArray())
+                        }
+                    }
+
+                    val uri = item.uri ?: continue
                     if (!matchesAdvertised) {
                         // cache available types per item as it's expensive
                         val available = availableTypesPerUri.getOrPut(uri) {
@@ -275,6 +293,7 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
         dropTarget?.dispose()
         dropTarget = null
         channel.setMethodCallHandler(null)
+        ioScope?.cancel()
         context = null
     }
 }

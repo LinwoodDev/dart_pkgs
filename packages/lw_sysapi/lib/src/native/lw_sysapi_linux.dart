@@ -386,10 +386,10 @@ class LinuxGtkClipboardManager implements ClipboardManager {
   }
 
   @override
-  bool setContent(Iterable<ClipboardContent> contents) {
-    if (contents.isEmpty) return false;
+  ClipboardWriteResult setContent(Iterable<ClipboardContent> contents) {
+    if (contents.isEmpty) return (writtenTypes: {});
     final clipboard = _clipboard;
-    if (clipboard == ffi.nullptr) return false;
+    if (clipboard == ffi.nullptr) return (writtenTypes: {});
     final contentList = contents.toList();
     final id = _nextEntryId++;
     final targetNameMapping = <String, int>{};
@@ -426,10 +426,10 @@ class LinuxGtkClipboardManager implements ClipboardManager {
     );
     if (result == 0) {
       _entries.remove(id)?.dispose();
-      return false;
+      return (writtenTypes: {});
     }
     _gtkClipboardStore(clipboard);
-    return true;
+    return (writtenTypes: contents.map((content) => content.type).toSet());
   }
 
   ffi.Pointer get _clipboard {

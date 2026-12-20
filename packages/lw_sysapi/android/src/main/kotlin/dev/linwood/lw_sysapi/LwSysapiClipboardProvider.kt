@@ -89,17 +89,21 @@ class LwSysapiClipboardProvider : ContentProvider() {
     }
 
     override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? {
-        val entryDir = getEntryDir(uri) ?: return null
-        val mimes = JSONObject(File(entryDir, METADATA_NAME).readText())
-            .getJSONArray(MIMETYPES_JSON_KEY)
-        val mimeList = mutableListOf<String>()
-        for (i in 0 until mimes.length()) {
-            val mime = mimes.getString(i)
-            if (compareMimeTypes(mime, mimeTypeFilter))
-                mimeList.add(mime)
+        try {
+            val entryDir = getEntryDir(uri) ?: return null
+            val mimes = JSONObject(File(entryDir, METADATA_NAME).readText())
+                .getJSONArray(MIMETYPES_JSON_KEY)
+            val mimeList = mutableListOf<String>()
+            for (i in 0 until mimes.length()) {
+                val mime = mimes.getString(i)
+                if (compareMimeTypes(mime, mimeTypeFilter))
+                    mimeList.add(mime)
+            }
+            if (mimeList.isEmpty()) return null
+            return mimeList.toTypedArray()
+        } catch (_: Exception) {
+            return null
         }
-        if (mimeList.isEmpty()) return null
-        return mimeList.toTypedArray()
     }
 
 
@@ -109,19 +113,23 @@ class LwSysapiClipboardProvider : ContentProvider() {
         opts: Bundle?,
     ): AssetFileDescriptor {
         val entryDir = getEntryDir(uri) ?: throw FileNotFoundException(uri.toString())
-        val mimes = JSONObject(File(entryDir, METADATA_NAME).readText())
-            .getJSONArray(MIMETYPES_JSON_KEY)
-        for (i in 0 until mimes.length()) {
-            val mime = mimes.getString(i)
-            if (compareMimeTypes(mime, mimeTypeFilter))
-                return AssetFileDescriptor(
-                    ParcelFileDescriptor.open(
-                        File(entryDir, encodeMimeType(mime)),
-                        ParcelFileDescriptor.MODE_READ_ONLY
-                    ),
-                    0,
-                    AssetFileDescriptor.UNKNOWN_LENGTH
-                )
+        try {
+            val mimes = JSONObject(File(entryDir, METADATA_NAME).readText())
+                .getJSONArray(MIMETYPES_JSON_KEY)
+            for (i in 0 until mimes.length()) {
+                val mime = mimes.getString(i)
+                if (compareMimeTypes(mime, mimeTypeFilter))
+                    return AssetFileDescriptor(
+                        ParcelFileDescriptor.open(
+                            File(entryDir, encodeMimeType(mime)),
+                            ParcelFileDescriptor.MODE_READ_ONLY
+                        ),
+                        0,
+                        AssetFileDescriptor.UNKNOWN_LENGTH
+                    )
+            }
+        } catch (_: Exception) {
+            throw FileNotFoundException(uri.toString())
         }
         throw FileNotFoundException(uri.toString())
     }

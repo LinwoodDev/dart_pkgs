@@ -75,15 +75,17 @@ class WindowsClipboardManager implements ClipboardManager {
   }
 
   @override
-  bool setContent(Iterable<ClipboardContent> contents) {
-    if (!OpenClipboard(null).value) return false;
+  ClipboardWriteResult setContent(Iterable<ClipboardContent> contents) {
+    if (!OpenClipboard(null).value) return (writtenTypes: <String>{});
     final memories = <HGLOBAL>[];
-    var clipboardOwnsMemory = false;
+    final writtenTypes = <String>{};
     try {
-      if (!EmptyClipboard().value) return false;
+      if (!EmptyClipboard().value) return (writtenTypes: <String>{});
+
       for (ClipboardContent content in contents) {
         final formats = _formatsForType(content.type);
         if (formats.isEmpty) continue;
+        var wroteFormat = false;
         for (final format in formats) {
           final memory = _writeData(content, format);
           if (memory == null) continue;
@@ -91,10 +93,11 @@ class WindowsClipboardManager implements ClipboardManager {
           final result = SetClipboardData(format, HANDLE(memory)).value;
           if (!result.isValid) continue;
           memories.remove(memory);
-          clipboardOwnsMemory = true;
+          wroteFormat = true;
         }
+        if (wroteFormat) writtenTypes.add(content.type);
       }
-      return clipboardOwnsMemory;
+      return (writtenTypes: writtenTypes);
     } finally {
       for (final memory in memories) {
         GlobalFree(memory);

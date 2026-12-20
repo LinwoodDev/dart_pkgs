@@ -49,13 +49,20 @@ class AndroidClipboardManager implements ClipboardManager {
   }
 
   @override
-  Future<bool> setContent(Iterable<ClipboardContent> contents) async {
-    final result = await _platform.invokeMethod<bool>('writeClipboard', {
-      'contents': [
-        for (final c in contents) {'type': c.type, 'data': c.data},
-      ],
-    });
-    return result ?? false;
+  Future<ClipboardWriteResult> setContent(
+    Iterable<ClipboardContent> contents,
+  ) async {
+    final rawResult = await _platform.invokeListMethod<String>(
+      'writeClipboard',
+      {
+        'contents': [
+          for (final c in contents) {'type': c.type, 'data': c.data},
+        ],
+      },
+    );
+    return rawResult != null
+        ? (writtenTypes: rawResult.toSet())
+        : (writtenTypes: <String>{});
   }
 }
 
@@ -86,12 +93,15 @@ class AppleClipboardManager implements ClipboardManager {
   }
 
   @override
-  Future<bool> setContent(Iterable<ClipboardContent> contents) async {
-    // TODO: implement multiple formats for Apple
-    final result = await _platform.invokeMethod<bool>('writeClipboard', {
+  Future<ClipboardWriteResult> setContent(
+    Iterable<ClipboardContent> contents,
+  ) async {
+    final resultBool = await _platform.invokeMethod<bool>('writeClipboard', {
       'type': contents.first.type,
       'data': contents.first.data,
     });
-    return result ?? false;
+    return resultBool == true
+        ? (writtenTypes: {contents.first.type})
+        : (writtenTypes: <String>{});
   }
 }

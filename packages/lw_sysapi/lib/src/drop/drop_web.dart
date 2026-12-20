@@ -185,7 +185,8 @@ Future<List<SystemDropItem>> _readContents(
       if (item.key.contains(type)) return item.value;
     }
   }
-  return [];
+  // If no types matched return the possibly empty unmatched file list
+  return fileItems;
 }
 
 Future<List<SystemDropItem>> _readFiles(web.FileList files) async {

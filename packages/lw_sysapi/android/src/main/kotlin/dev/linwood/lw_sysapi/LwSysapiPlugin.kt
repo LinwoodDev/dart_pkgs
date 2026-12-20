@@ -202,9 +202,10 @@ class LwSysapiPlugin : FlutterPlugin, MethodCallHandler, ActivityResultListener,
         // if any MIME-Type is advertised that the app being served to does not unrecognized. No external app will recognize "application/x-",
         // therefore those formats are hidden from Samsung-Keyboard.
         // ClipDescription#filterMimeTypes and ClipDescription will NOT show any "application/x-" MIME-Types.
-        // They can be discovered via ContentResolver#getStreamTypes and used via ContentResolver#openTypedAssetFileDescriptor
+        // They can be discovered via ContentResolver#getStreamTypes and used via ContentResolver#openTypedAssetFileDescriptor.
         val advertisedMimes =
-            contents.keys.filter { !it.startsWith("application/x-") }.toTypedArray()
+            contents.keys.filter { !it.startsWith("application/x-") }.ifEmpty { contents.keys }
+                .toTypedArray()
         val clip = ClipData(
             ClipDescription(
                 "lw_sysapi",

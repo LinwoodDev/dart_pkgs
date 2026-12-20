@@ -156,7 +156,7 @@ Future<List<SystemDropItem>> _readContents(
         .map((item) => item.contents.single.type)
         .toSet();
     typedItems[fileTypes] = fileItems;
-    containsCustomType |= fileTypes.any((type)=> isCustomClipboardType(type));
+    containsCustomType |= fileTypes.any((type) => isCustomClipboardType(type));
   }
 
   if (trusted && requestCustomType && !containsCustomType) {

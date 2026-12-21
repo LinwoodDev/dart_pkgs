@@ -94,10 +94,19 @@ void main() {
     disableCustomFormats();
     final fallback = (type: customType, data: Uint8List.fromList([0]));
     expect((await manager.setContent([fallback])).writtenTypes, {customType});
-    expect(fallbackText, lookalikeText);
+    expect(fallbackText, isNull);
+    final fallbackItem = items.toDart.single;
+    expect(fallbackItem.types.toDart.map((t) => t.toDart), [textType]);
+    final fallbackBlob = await fallbackItem.getType(textType).toDart;
+    expect((await fallbackBlob.text().toDart).toDart, lookalikeText);
+
     final restored = await manager.getContent(types: [customType, textType]);
     expect(restored?.type, customType);
     expect(restored?.data, fallback.data);
+
+    clipboard.delete('write'.toJS);
+    await manager.setContent([fallback]);
+    expect(fallbackText, lookalikeText);
   }, skip: !supportsClipboardItemType('web $customType'));
   for (final customFormats in [true, false]) {
     test(
@@ -127,9 +136,82 @@ void main() {
     );
   }
 
+  test('types order is respected in drop', () async {
+    // arrange
+    final contents = <Future<List<SystemDropItem>>>[];
+    final input = web.HTMLInputElement();
+    web.document.body!.append(input);
+    addTearDown(() => input.remove());
+    final stop = listenForBrowserPaste(
+      types: [ClipboardMimeTypes.html, customType, textType],
+      canPaste: () => true,
+      onPaste: contents.add,
+    );
+    addTearDown(stop);
+
+    final file = web.File(
+      ['image bytes'.toJS].toJS,
+      'copy.png',
+      web.FilePropertyBag(type: ClipboardMimeTypes.png),
+    );
+    final data = web.DataTransfer()
+      ..setData(customType, 'someData')
+      ..setData(ClipboardMimeTypes.html, 'someData')
+      ..setData(textType, 'someData')
+      ..items.add(file);
+
+    // act
+    final event = paste(web.window, data);
+
+    // assert
+    expect(event.defaultPrevented, isTrue);
+    final result = await contents.single;
+    expect(result.length, 1);
+    expect(result[0].contents.single.type, ClipboardMimeTypes.html);
+  });
+
+  test('files with unrecognized MIME types are used as fallback', () async {
+    // arrange
+    final contents = <Future<List<SystemDropItem>>>[];
+    final input = web.HTMLInputElement();
+    web.document.body!.append(input);
+    addTearDown(() => input.remove());
+    final stop = listenForBrowserPaste(
+      types: [textType],
+      canPaste: () => true,
+      onPaste: contents.add,
+    );
+    addTearDown(stop);
+
+    final data = web.DataTransfer()..setData('unknown/mime', 'someData');
+    final file1 = web.File(
+      ['image1 bytes'.toJS].toJS,
+      'copy1.png',
+      web.FilePropertyBag(type: ClipboardMimeTypes.png),
+    );
+    final file2 = web.File(
+      ['image2 bytes'.toJS].toJS,
+      'copy2.png',
+      web.FilePropertyBag(type: ClipboardMimeTypes.png),
+    );
+    data.items.add(file1);
+    data.items.add(file2);
+
+    // act
+    final event = paste(web.window, data);
+
+    // assert
+    expect(event.defaultPrevented, isTrue);
+    final result = await contents.single;
+    expect(result.length, 2);
+    expect(result[0].contents.single.type, ClipboardMimeTypes.png);
+    expect(result[1].contents.single.type, ClipboardMimeTypes.png);
+  });
+
   test(
-    'paste files take precedence and editable fields keep browser paste',
+    'paste into editable fields does not invoke listenForBrowserPaste',
     () async {
+      // arrange
       final contents = <Future<List<SystemDropItem>>>[];
       final input = web.HTMLInputElement();
       web.document.body!.append(input);
@@ -142,20 +224,12 @@ void main() {
       addTearDown(stop);
 
       final data = web.DataTransfer()..setData(textType, 'fallback');
-      expect(paste(input, data).defaultPrevented, isFalse);
-      expect(contents, isEmpty);
+      // act
+      final event1 = paste(input, data);
 
-      final file = web.File(
-        ['image bytes'.toJS].toJS,
-        'copy.png',
-        web.FilePropertyBag(type: ClipboardMimeTypes.png),
-      );
-      data.items.add(file);
-      expect(paste(web.window, data).defaultPrevented, isTrue);
-      final result = (await contents.single).single;
-      expect(result.name, 'copy.png');
-      expect(result.contents.single.type, ClipboardMimeTypes.png);
-      expect(utf8.decode(result.contents.single.data), 'image bytes');
+      // assert
+      expect(event1.defaultPrevented, isFalse);
+      expect(contents, isEmpty);
     },
   );
 

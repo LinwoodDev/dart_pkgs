@@ -9,7 +9,7 @@ environment:
 resolution: workspace
 
 dependencies:
-  archive: ^4.7.1
+  archive: ^4.8.0
   dart_mappable: ^4.10.0
   path: ^1.9.1
 

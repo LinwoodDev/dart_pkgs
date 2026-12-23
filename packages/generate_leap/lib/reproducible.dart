@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
@@ -150,18 +149,10 @@ Future<void> _archive(
       'directory' => ArchiveFile.directory(
         archiveName,
       )..mode = tar ? 0x1ed : 0x41ed,
-      'link' when tar => ArchiveFile.symlink(
-        archiveName,
-        metadata['target'] as String,
-      )..mode = 0x1ff,
-      // ZIP stores a symlink as its target text with the Unix symlink mode.
-      'link' => ArchiveFile.string(
-        archiveName,
-        metadata['target'] as String,
-      )..mode = 0xa1ff,
+      'link' => ArchiveFile.symlink(archiveName, metadata['target'] as String),
       _ => ArchiveFile.stream(
         archiveName,
-        InputFileStream(path),
+        await InputFileStream.openAsync(path),
       )..mode = (tar ? 0 : 0x8000) | (metadata['mode'] as int? ?? 0x1a4),
     };
     archive.add(
@@ -210,49 +201,5 @@ Future<void> _archive(
   } finally {
     await stream.close();
     await archive.clear();
-  }
-  await _unixZipMetadata(output);
-}
-
-Future<void> _unixZipMetadata(File output) async {
-  final file = output.openSync(mode: FileMode.append);
-  try {
-    final length = file.lengthSync();
-    final tailLength = length < 65557 ? length : 65557;
-    file.setPositionSync(length - tailLength);
-    final tail = ByteData.sublistView(file.readSync(tailLength));
-    var end = -1;
-    for (var i = tailLength - 22; i >= 0; i--) {
-      if (tail.getUint32(i, Endian.little) == 0x06054b50 &&
-          i + 22 + tail.getUint16(i + 20, Endian.little) == tailLength) {
-        end = i;
-        break;
-      }
-    }
-    if (end < 0) throw const FormatException('Missing ZIP directory.');
-    final count = tail.getUint16(end + 10, Endian.little);
-    var offset = tail.getUint32(end + 16, Endian.little);
-    if (count == 0xffff || offset == 0xffffffff) {
-      throw const FormatException(
-        'ZIP64 is unsupported; use tar.gz for large bundles.',
-      );
-    }
-    for (var i = 0; i < count; i++) {
-      file.setPositionSync(offset);
-      final header = ByteData.sublistView(file.readSync(46));
-      if (header.lengthInBytes != 46 ||
-          header.getUint32(0, Endian.little) != 0x02014b50) {
-        throw const FormatException('Invalid ZIP directory entry.');
-      }
-      file.setPositionSync(offset + 5);
-      file.writeByteSync(3); // Unix creator OS; retain the encoder version.
-      offset +=
-          46 +
-          header.getUint16(28, Endian.little) +
-          header.getUint16(30, Endian.little) +
-          header.getUint16(32, Endian.little);
-    }
-  } finally {
-    file.closeSync();
   }
 }

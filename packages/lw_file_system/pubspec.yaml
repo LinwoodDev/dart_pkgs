@@ -13,7 +13,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
-  archive: ^4.7.1
+  archive: ^4.8.0
   collection: ^1.19.1
   dart_mappable: ^4.10.0
   idb_shim: ^2.11.3

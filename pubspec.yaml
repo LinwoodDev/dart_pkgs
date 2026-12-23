@@ -30,6 +30,3 @@ workspace:
   - packages/settings_leap/example
   - packages/svg_normalizer
   - tools/app_tools
-
-dependency_overrides:
-  mime: ^2.1.0

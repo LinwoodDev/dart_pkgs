@@ -20,19 +20,45 @@ use onenote_parser::Parser;
 use std::io::Read;
 
 /// Parse a `.one` section from bytes. This works on native platforms and web.
-pub fn parse_section_bytes(data: Vec<u8>, file_name: String) -> Result<OneNoteSection, String> {
-    Parser::new_with_fs(MemoryFileSystem { data: &[] })
-        .parse_section_buffer(&data, typed_path::TypedPath::derive(&file_name))
-        .map(|value| section(&value))
-        .map_err(|error| error.to_string())
+pub async fn parse_section_bytes(
+    data: Vec<u8>,
+    file_name: String,
+) -> Result<OneNoteSection, String> {
+    parse(move || {
+        Parser::new_with_fs(MemoryFileSystem { data: &[] })
+            .parse_section_buffer(&data, typed_path::TypedPath::derive(&file_name))
+            .map(|value| section(&value))
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 /// Parse a `.onepkg` archive from bytes. This works on native platforms and web.
-pub fn parse_package_bytes(data: Vec<u8>) -> Result<OneNoteNotebook, String> {
-    Parser::new_with_fs(MemoryFileSystem { data: &data })
-        .parse_package(typed_path::TypedPath::unix("notebook.onepkg"))
-        .map(|value| notebook(&value))
-        .map_err(|error| error.to_string())
+pub async fn parse_package_bytes(data: Vec<u8>) -> Result<OneNoteNotebook, String> {
+    parse(move || {
+        Parser::new_with_fs(MemoryFileSystem { data: &data })
+            .parse_package(typed_path::TypedPath::unix("notebook.onepkg"))
+            .map(|value| notebook(&value))
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
+// The bridge's normal web worker pool needs shared memory. Async calls run
+// locally on Wasm. Keep CPU-bound parsing off the native async runtime.
+async fn parse<T: Send + 'static>(
+    task: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    #[cfg(target_family = "wasm")]
+    {
+        task()
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        flutter_rust_bridge::spawn_blocking_with(task, ())
+            .await
+            .map_err(|error| error.to_string())?
+    }
 }
 
 fn notebook(value: &Notebook) -> OneNoteNotebook {

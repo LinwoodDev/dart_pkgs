@@ -44,6 +44,30 @@ for (final entry in notebook.entries) {
 The example app opens `.one` and `.onepkg` files with a platform file picker,
 walks the typed document tree, and runs on native platforms and web.
 
+## Web builds
+
+Use stable Rust with the `wasm32-unknown-unknown` target and `wasm-pack`.
+From the package root, build the assets for the example before running Flutter.
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-pack --version 0.15.0 --locked
+cd rust
+wasm-pack build --target no-modules --release --no-typescript --no-pack --out-dir ../example/web/pkg -- --locked
+cd ../example
+flutter run -d chrome
+```
+
+The default `RustLib.init()` loads the script and Wasm from `pkg/` relative
+to the app base URL. Call it once before parsing. Apps that load the bridge
+as an ES module can use `--target web` and pass their initialized module
+through `externalLibrary`.
+
+Initialization and both parser entry points are async so the web bridge
+can run without shared memory or cross-origin isolation headers. Parsing
+runs on the browser thread and can pause the UI for large notebooks.
+Native builds run parsing on a blocking worker.
+
 ## Regenerating
 
 The package uses:

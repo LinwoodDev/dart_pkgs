@@ -3,6 +3,45 @@ import 'package:material_leap/material_leap.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets(
+    'logarithmic sliders keep the input and callbacks in real units',
+    (tester) async {
+      double? value;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ExactSlider(
+              min: .000001,
+              max: 1e6,
+              value: 1,
+              scale: SliderScale.logarithmic,
+              sliderStep: 1,
+              showButtons: true,
+              onChangeEnd: (v) => value = v,
+            ),
+          ),
+        ),
+      );
+      final slider = tester.widget<Slider>(find.byType(Slider));
+      slider.onChangeEnd!(slider.min);
+      expect(value, .000001);
+      slider.onChangeEnd!(slider.max);
+      expect(value, 1e6);
+      slider.onChangeEnd!((slider.min + slider.max) / 2);
+      expect(value, closeTo(1, 1e-10));
+      await tester.tap(find.byType(IconButton).last);
+      await tester.pump();
+      expect(value, 2);
+      await tester.tap(find.byType(IconButton).first);
+      await tester.pump();
+      expect(value, 1);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '1',
+      );
+    },
+  );
+
   testWidgets('number field supports custom width and fixed decimals', (
     tester,
   ) async {

@@ -15,7 +15,11 @@ class ExactSlider extends StatefulWidget {
   final Widget? header, subtitle, leading, trailing, bottom;
   final double value, min, max;
   final double? defaultValue;
+
+  /// Linear steps snap the slider. For a logarithmic scale this is the
+  /// relative step of the number input and the slider moves continuously.
   final double? sliderStep;
+  final SliderScale scale;
   final double? headerWidth;
 
   /// Maximum width of the editable number field.
@@ -47,6 +51,7 @@ class ExactSlider extends StatefulWidget {
     this.trimTrailingZeros = true,
     this.defaultValue,
     this.sliderStep,
+    this.scale = SliderScale.linear,
     this.min = 0,
     this.max = 100,
     this.divide = false,
@@ -65,7 +70,8 @@ class ExactSlider extends StatefulWidget {
     this.decrementIcon,
     this.incrementIcon,
   }) : assert(sliderStep == null || sliderStep > 0),
-       assert(inputWidth > 0);
+       assert(inputWidth > 0),
+       assert(scale == SliderScale.linear || (min > 0 && !divide));
 
   ExactSlider.srgb({
     super.key,
@@ -78,6 +84,7 @@ class ExactSlider extends StatefulWidget {
     this.trimTrailingZeros = true,
     this.defaultValue,
     this.sliderStep,
+    this.scale = SliderScale.linear,
     this.min = 0,
     this.max = 100,
     this.divide = false,
@@ -98,7 +105,8 @@ class ExactSlider extends StatefulWidget {
   }) : color = color.toColor(),
        thumbColor = thumbColor.toColor(),
        assert(sliderStep == null || sliderStep > 0),
-       assert(inputWidth > 0);
+       assert(inputWidth > 0),
+       assert(scale == SliderScale.linear || (min > 0 && !divide));
 
   @override
   _ExactSliderState createState() => _ExactSliderState();
@@ -127,7 +135,10 @@ class _ExactSliderState extends State<ExactSlider> {
     widget.onChanged?.call(nextValue);
   }
 
-  double _snapSliderValue(double value) {
+  double _sliderValue(double value) {
+    if (widget.scale == SliderScale.logarithmic) {
+      return widget.scale.fromSlider(value, widget.min, widget.max);
+    }
     final step = widget.sliderStep;
     if (step == null) return value;
     return ((value / step).round() * step)
@@ -167,6 +178,7 @@ class _ExactSliderState extends State<ExactSlider> {
                 min: widget.min,
                 max: widget.max,
                 step: widget.sliderStep ?? 1,
+                scale: widget.scale,
                 fractionDigits: widget.fractionDigits,
                 trimTrailingZeros: widget.trimTrailingZeros,
                 label: widget.label,
@@ -180,19 +192,27 @@ class _ExactSliderState extends State<ExactSlider> {
               );
               final digits = widget.fractionDigits;
               final slider = Slider(
-                value: _value.clamp(widget.min, widget.max),
-                min: widget.min,
-                max: widget.max,
+                value: widget.scale.toSlider(
+                  _value.clamp(widget.min, widget.max),
+                ),
+                min: widget.scale.toSlider(widget.min),
+                max: widget.scale.toSlider(widget.max),
+                semanticFormatterCallback: widget.scale == SliderScale.linear
+                    ? null
+                    : (position) => formatNumber(
+                        _sliderValue(position),
+                        fractionDigits: digits,
+                      ),
                 activeColor: widget.color,
                 onChangeEnd: widget.onChangeEnd == null
                     ? null
-                    : (value) => widget.onChangeEnd!(_snapSliderValue(value)),
+                    : (value) => widget.onChangeEnd!(_sliderValue(value)),
                 thumbColor: widget.thumbColor,
                 divisions: widget.divide
                     ? ((widget.max - widget.min + 1) * pow(10, digits)).toInt()
                     : null,
                 onChanged: (value) {
-                  _changeValue(_snapSliderValue(value));
+                  _changeValue(_sliderValue(value));
                 },
               );
               final header = widget.header;

@@ -13,6 +13,7 @@ import '../helpers/number.dart';
 /// arrow keys, mouse wheel, and Ctrl-drag gestures.
 class NumberInput extends StatefulWidget {
   final double value, min, max, step;
+  final SliderScale scale;
   final int fractionDigits;
   final ValueChanged<double>? onChanged, onChangeEnd;
   final String? label, errorText;
@@ -34,6 +35,7 @@ class NumberInput extends StatefulWidget {
     this.min = double.negativeInfinity,
     this.max = double.infinity,
     this.step = 1,
+    this.scale = SliderScale.linear,
     this.fractionDigits = 1,
     this.onChanged,
     this.onChangeEnd,
@@ -47,7 +49,8 @@ class NumberInput extends StatefulWidget {
     this.decrementIcon,
     this.incrementIcon,
   }) : assert(step > 0),
-       assert(min <= max);
+       assert(min <= max),
+       assert(scale == SliderScale.linear || min > 0);
 
   @override
   State<NumberInput> createState() => _NumberInputState();
@@ -174,7 +177,8 @@ class _NumberInputState extends State<NumberInput> {
   }
 
   bool _step(int direction, {bool finish = true}) {
-    final next = (_value + direction * _effectiveStep)
+    final next = widget.scale
+        .stepBy(_value, _effectiveStep, direction)
         .clamp(widget.min, widget.max)
         .toDouble();
     if (next == _value) return false;
@@ -249,7 +253,8 @@ class _NumberInputState extends State<NumberInput> {
     final steps = _dragRemainder.truncate();
     if (steps == 0) return;
     _dragRemainder -= steps;
-    final next = (_value + steps * _effectiveStep)
+    final next = widget.scale
+        .stepBy(_value, _effectiveStep, steps)
         .clamp(widget.min, widget.max)
         .toDouble();
     _changeValue(next);

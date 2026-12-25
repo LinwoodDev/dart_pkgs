@@ -4,11 +4,11 @@
 
 ## Features
 
-|                Method | Description                         | Windows | Linux | macOS |  iOS  | Web (JS) | Web (WASM) | Android |
-| --------------------: | :---------------------------------- | :-----: | :---: | :---: | :---: | :------: | :--------: | :-----: |
-|            `getFonts` | Get all system fonts                |    ✅    |   ✅   |   ❌   |   ❌   |    ✅     |     ✅      |    ❌    |
-| `getClipboardManager` | Read and write typed clipboard data |    ✅    |   ✅   |   ✅   |   ✅   |    ✅     |     ✅      |    ✅    |
-|   `getDisplayMetrics` | Get physical display pixel density |    ✅    |   ✅   |   ✅   |   ❌   |    ❌     |     ❌      |    ✅    |
+|                Method | Description                         | Windows | Linux | macOS | iOS | Web (JS) | Web (WASM) | Android |
+|----------------------:|:------------------------------------|:-------:|:-----:|:-----:|:---:|:--------:|:----------:|:-------:|
+|            `getFonts` | Get all system fonts                |    ✅    |   ✅   |   ❌   |  ❌  |    ✅     |     ✅      |    ❌    |
+| `getClipboardManager` | Read and write typed clipboard data |    ✅    |   ✅   |   ✅   |  ✅  |    ✅     |     ✅      |    ✅    |
+|   `getDisplayMetrics` | Get physical display pixel density  |    ✅    |   ✅   |   ✅   |  ❌  |    ❌     |     ❌      |    ✅    |
 
 ## Physical display size
 
@@ -51,10 +51,11 @@ return `null`; there is no nominal 96/160-DPI fallback or device-model lookup.
 Query again when the view moves to another monitor or display metrics change.
 `displayId` is a native, session-local identifier, not Flutter's `Display.id`.
 
-
 ## Clipboard
 
-Clipboard data is represented by a `ClipboardContent` record containing a MIME type and its raw bytes. The API returns `FutureOr` values, so it can be used consistently with `await` on every platform.
+Clipboard data is represented by an Iterable of `ClipboardContent` records each containing a MIME
+type and its raw bytes. The API returns `FutureOr` values, so it can be used consistently with
+`await` on every platform.
 
 ```dart
 import 'dart:convert';
@@ -62,14 +63,16 @@ import 'dart:typed_data';
 
 import 'package:lw_sysapi/lw_sysapi.dart';
 
-Future<String?> copyAndReadText() async {
+Future<String?> copyPngAndTextThenReadText() async {
   final clipboard = await SysAPI.getClipboardManager();
+  final clipboardFormats = [
+    (type: ClipboardMimeTypes.png, data: pngBytes),
+    (type: ClipboardMimeTypes.text, data: Uint8List.fromList(utf8.encode('Hello from lw_sysapi'))
+  ];
 
-  final copied = await clipboard.setContent((
-    type: ClipboardMimeTypes.text,
-    data: Uint8List.fromList(utf8.encode('Hello from lw_sysapi')),
-  ));
-  if (!copied) return null;
+  final writtenTypes = await clipboard.setContent(clipboardFormats);
+  final requiredTypes = [ClipboardMimeTypes.png, ClipboardMimeTypes.text];
+  if (!writtenTypes.containsAll(requiredTypes)) return null;
 
   final content = await clipboard.getContent(
     types: const [ClipboardMimeTypes.text],
@@ -80,21 +83,14 @@ Future<String?> copyAndReadText() async {
 }
 ```
 
-Pass MIME types to `getContent` in preference order. When `types` is omitted, the manager checks the types in `ClipboardMimeTypes.defaultTypes`.
+Pass MIME types to `getContent` in preference order. When `types` is omitted, the manager checks the
+types in `ClipboardMimeTypes.defaultTypes`.
+The order formats are passed into `getContent` generally does not matter except for some OS specific
+restrictions described in it's [dartdoc](lib/src/native/lw_sysapi_base.dart).
 
-Binary data uses the same API:
-
-```dart
-Future<bool> copyPng(Uint8List pngBytes) async {
-  final clipboard = await SysAPI.getClipboardManager();
-  return clipboard.setContent((
-    type: ClipboardMimeTypes.png,
-    data: pngBytes,
-  ));
-}
-```
-
-`getContent` returns `null` and `setContent` returns `false` when the requested operation is unavailable or unsupported. Use `SysAPI.getClipboardManager(internal: true)` for an in-memory, process-local clipboard instead of the system clipboard.
+`getContent` returns `null` and `setContent` returns a `ClipboardWriteResult` with a set of
+successfully written MIME types. Use `SysAPI.getClipboardManager(internal: true)` for an in-memory,
+process-local clipboard instead of the system clipboard.
 
 ## Drag and drop
 
@@ -104,34 +100,41 @@ innermost enabled target receives the drop, while opaque overlays and modal
 routes block targets behind them. Positions are Flutter logical pixels.
 
 ```dart
-SystemDropTarget(
-  showFeedback: true,
-  onDrop: (details) async {
-    final result = await details.readContents(); // safeMode: true by default
-    for (final item in result.contents) {
-      final ClipboardContent content = item.content;
-      // Feed the same MIME type and bytes into your clipboard/paste importer.
-      importContent(content.type, content.data, name: item.name,
-          position: details.localPosition);
-    }
-    // Reading one item may fail while the rest of the batch succeeds.
-    for (final error in result.errors) {
-      reportError(error);
-    }
-  },
-  onError: (error, stack) => reportError(error),
-  child: canvas,
+SystemDropTarget
+(
+showFeedback: true,
+onDrop: (details) async {
+final result = await details.readContents(); // safeMode: true by default
+for (final item in result.contents) {
+final ClipboardContent content = item.content;
+// Feed the same MIME type and bytes into your clipboard/paste importer.
+importContent(content.type, content.data, name: item.name,
+position: details.localPosition);
+}
+// Reading one item may fail while the rest of the batch succeeds.
+for (final error in result.errors) {
+reportError(error);
+}
+},
+onError: (error, stack) => reportError(
+error
+)
+,
+child
+:
+canvas
+,
 )
 ```
 
 `SystemDropItem` exposes a file URI or alternative `ClipboardContent`
 representations. `readContents()` resolves file bytes, HTML image sources, data
-URLs and HTTP(S) URLs without reading or writing the system clipboard. Actual
-files/image bytes are preferred over alternate browser link representations.
-`NamedClipboardContent` preserves file names separately from the shared MIME
-record. Unsupported URI schemes and download failures are returned in `errors`.
-Safe mode is enabled by default and blocks HTTP(S) requests. The host can opt
-in to remote reads with `details.readContents(safeMode: false)`. Local files and
+URLs and HTTP(S) URLs reading the system clipboard only as a fallback if a custom type
+was requested but none were found. Preference depends entirely on the order of `types`
+passed into `readContents()`. `NamedClipboardContent` preserves file names separately
+from the shared MIME record. Unsupported URI schemes and download failures are returned 
+in `errors`. Safe mode is enabled by default and blocks HTTP(S) requests. The host can 
+opt in to remote reads with `details.readContents(safeMode: false)`. Local files and
 supplied bytes do not need this opt-in. Remote reads still reject credentials,
 IP literals, local host names, nonstandard ports and redirects. On native
 platforms, resolved DNS addresses must be public and connections use the exact

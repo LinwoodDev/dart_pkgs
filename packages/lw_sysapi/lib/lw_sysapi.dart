@@ -9,6 +9,7 @@ export 'src/native/lw_sysapi_base.dart'
         ClipboardManager,
         ClipboardContent,
         ClipboardMimeTypes,
+        ClipboardWriteResult,
         InternalClipboardManager,
         UnsupportedClipboardManager;
 export 'src/api/save.dart';

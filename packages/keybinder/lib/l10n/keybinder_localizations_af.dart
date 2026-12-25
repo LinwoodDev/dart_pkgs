@@ -9,10 +9,10 @@ class KeybinderLocalizationsAf extends KeybinderLocalizations {
   KeybinderLocalizationsAf([String locale = 'af']) : super(locale);
 
   @override
-  String get clickToSet => 'Klik om te stel';
+  String get clickToSet => 'Klik om ’n kortpad te stel';
 
   @override
-  String get pressAnyKey => 'Druk enige sleutel...';
+  String get pressAnyKey => 'Druk enige toets…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsAf extends KeybinderLocalizations {
   String get reset => 'Herstel';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Spasie';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Vorige snit';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Volgende snit';
 }

@@ -1,12 +1,12 @@
 {
   "clickToSet": "Κάντε κλικ για ρύθμιση",
-  "pressAnyKey": "Πατήστε οποιοδήποτε πλήκτρο...",
+  "pressAnyKey": "Πατήστε οποιοδήποτε πλήκτρο…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Επαναφορά",
-  "spaceKey": "Κενό",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "Διάστημα",
+  "mediaTrackPreviousKey": "Προηγούμενο κομμάτι",
+  "mediaTrackNextKey": "Επόμενο κομμάτι"
 }

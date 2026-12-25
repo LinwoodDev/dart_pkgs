@@ -1,12 +1,12 @@
 {
   "clickToSet": "Kliknij, aby ustawić",
-  "pressAnyKey": "Naciśnij dowolny klawisz...",
+  "pressAnyKey": "Naciśnij dowolny klawisz…",
   "controlKey": "Ctrl",
-  "shiftKey": "Zmiana",
+  "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Resetuj",
-  "spaceKey": "Przestrzeń",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "Spacja",
+  "mediaTrackPreviousKey": "Poprzedni utwór",
+  "mediaTrackNextKey": "Następny utwór"
 }

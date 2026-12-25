@@ -9,16 +9,16 @@ class KeybinderLocalizationsUk extends KeybinderLocalizations {
   KeybinderLocalizationsUk([String locale = 'uk']) : super(locale);
 
   @override
-  String get clickToSet => 'Натисніть, щоб встановити';
+  String get clickToSet => 'Натисніть, щоб призначити';
 
   @override
-  String get pressAnyKey => 'Натисніть будь-яку клавішу...';
+  String get pressAnyKey => 'Натисніть будь-яку клавішу…';
 
   @override
-  String get controlKey => 'Сtrl';
+  String get controlKey => 'Ctrl';
 
   @override
-  String get shiftKey => 'Зсув';
+  String get shiftKey => 'Shift';
 
   @override
   String get altKey => 'Alt';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsUk extends KeybinderLocalizations {
   String get reset => 'Скинути';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Пробіл';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Попередній трек';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Наступний трек';
 }

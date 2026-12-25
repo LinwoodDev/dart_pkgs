@@ -12,7 +12,7 @@ class KeybinderLocalizationsJa extends KeybinderLocalizations {
   String get clickToSet => 'クリックして設定';
 
   @override
-  String get pressAnyKey => 'キーを押してください...';
+  String get pressAnyKey => 'いずれかのキーを押してください…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsJa extends KeybinderLocalizations {
   String get reset => 'リセット';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'スペース';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => '前のトラック';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => '次のトラック';
 }

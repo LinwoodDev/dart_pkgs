@@ -9,10 +9,10 @@ class KeybinderLocalizationsRu extends KeybinderLocalizations {
   KeybinderLocalizationsRu([String locale = 'ru']) : super(locale);
 
   @override
-  String get clickToSet => 'Нажмите, чтобы задать';
+  String get clickToSet => 'Нажмите, чтобы назначить';
 
   @override
-  String get pressAnyKey => 'Нажмите любую клавишу...';
+  String get pressAnyKey => 'Нажмите любую клавишу…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -27,14 +27,14 @@ class KeybinderLocalizationsRu extends KeybinderLocalizations {
   String get metaKey => 'Meta';
 
   @override
-  String get reset => 'Сброс';
+  String get reset => 'Сбросить';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Пробел';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Предыдущий трек';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Следующий трек';
 }

@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Cliquer pour définir",
-  "pressAnyKey": "Appuyez sur une touche...",
+  "clickToSet": "Cliquez pour définir un raccourci",
+  "pressAnyKey": "Appuyez sur une touche…",
   "controlKey": "Ctrl",
   "shiftKey": "Maj",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Réinitialiser",
-  "spaceKey": "Espace libre",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "Espace",
+  "mediaTrackPreviousKey": "Piste précédente",
+  "mediaTrackNextKey": "Piste suivante"
 }

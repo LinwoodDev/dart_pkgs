@@ -9,10 +9,10 @@ class KeybinderLocalizationsDe extends KeybinderLocalizations {
   KeybinderLocalizationsDe([String locale = 'de']) : super(locale);
 
   @override
-  String get clickToSet => 'Klicken zum Einstellen';
+  String get clickToSet => 'Zum Zuweisen klicken';
 
   @override
-  String get pressAnyKey => 'Drücke eine beliebige Taste...';
+  String get pressAnyKey => 'Beliebige Taste drücken …';
 
   @override
   String get controlKey => 'Strg';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsDe extends KeybinderLocalizations {
   String get reset => 'Zurücksetzen';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Leertaste';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Vorheriger Titel';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Nächster Titel';
 }

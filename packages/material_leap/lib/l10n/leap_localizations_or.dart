@@ -13,7 +13,7 @@ class LeapLocalizationsOr extends LeapLocalizations {
   String get color => 'ରଙ୍ଗ';
 
   @override
-  String get red => 'ଲାଲ';
+  String get red => 'ନାଲି';
 
   @override
   String get green => 'ସବୁଜ';
@@ -52,10 +52,10 @@ class LeapLocalizationsOr extends LeapLocalizations {
   String get reset => 'ରିସେଟ୍ କରନ୍ତୁ';
 
   @override
-  String get shouldNotEmpty => 'ଏହି ମୂଲ୍ୟ ଖାଲି ରହିବା ଉଚିତ ନୁହେଁ';
+  String get shouldNotEmpty => 'ଏହି ଫିଲ୍ଡକୁ ଖାଲି ରଖିହେବ ନାହିଁ';
 
   @override
-  String get alreadyExists => 'ଏହି ଆଇଟମ୍ ପୂର୍ବରୁ ଅଛି';
+  String get alreadyExists => 'ଏହି ନାମ ପୂର୍ବରୁ ବ୍ୟବହୃତ ହେଉଛି';
 
   @override
   String get create => 'ତିଆରି କରନ୍ତୁ';

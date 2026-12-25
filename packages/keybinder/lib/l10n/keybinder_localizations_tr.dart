@@ -12,7 +12,7 @@ class KeybinderLocalizationsTr extends KeybinderLocalizations {
   String get clickToSet => 'Ayarlamak için tıklayın';
 
   @override
-  String get pressAnyKey => 'Herhangi bir tuşa basın...';
+  String get pressAnyKey => 'Herhangi bir tuşa basın…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsTr extends KeybinderLocalizations {
   String get reset => 'Sıfırla';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Boşluk';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Önceki parça';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Sonraki parça';
 }

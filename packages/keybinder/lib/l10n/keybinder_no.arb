@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Klikk for å angi",
-  "pressAnyKey": "Trykk på en tast...",
+  "clickToSet": "Klikk for å angi en hurtigtast",
+  "pressAnyKey": "Trykk på en tast…",
   "controlKey": "Ctrl",
   "shiftKey": "Skift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Tilbakestill",
   "spaceKey": "Mellomrom",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Forrige spor",
+  "mediaTrackNextKey": "Neste spor"
 }

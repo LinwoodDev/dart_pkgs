@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Haz clic para establecer",
-  "pressAnyKey": "Presiona cualquier tecla...",
+  "clickToSet": "Haz clic para asignar un atajo",
+  "pressAnyKey": "Pulsa cualquier tecla…",
   "controlKey": "Ctrl",
   "shiftKey": "Mayús",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Restablecer",
   "spaceKey": "Espacio",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Pista anterior",
+  "mediaTrackNextKey": "Pista siguiente"
 }

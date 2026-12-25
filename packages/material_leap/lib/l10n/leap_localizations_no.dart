@@ -31,7 +31,7 @@ class LeapLocalizationsNo extends LeapLocalizations {
   String get close => 'Lukk';
 
   @override
-  String get exitAlwaysOnTop => 'Avslutt alltid øverst';
+  String get exitAlwaysOnTop => 'Slå av «Alltid øverst»';
 
   @override
   String get alwaysOnTop => 'Alltid øverst';
@@ -40,28 +40,28 @@ class LeapLocalizationsNo extends LeapLocalizations {
   String get exitFullScreen => 'Avslutt fullskjerm';
 
   @override
-  String get fullScreen => 'Full skjerm';
+  String get fullScreen => 'Fullskjerm';
 
   @override
   String get restore => 'Gjenopprett';
 
   @override
-  String get copyMessage => 'Kopiert til utklippstavle';
+  String get copyMessage => 'Kopiert til utklippstavlen';
 
   @override
   String get reset => 'Tilbakestill';
 
   @override
-  String get shouldNotEmpty => 'Denne verdien kan ikke være tom';
+  String get shouldNotEmpty => 'Dette feltet kan ikke være tomt';
 
   @override
-  String get alreadyExists => 'Dette elementet finnes allerede';
+  String get alreadyExists => 'Dette navnet er allerede i bruk';
 
   @override
   String get create => 'Opprett';
 
   @override
-  String get enterName => 'Vennligst skriv inn et navn';
+  String get enterName => 'Skriv inn et navn';
 
   @override
   String get name => 'Navn';

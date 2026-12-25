@@ -1,12 +1,12 @@
 {
   "clickToSet": "Faceți clic pentru a seta",
-  "pressAnyKey": "Apăsați orice tastă...",
+  "pressAnyKey": "Apăsați orice tastă…",
   "controlKey": "Ctrl",
-  "shiftKey": "Schimb",
+  "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Resetează",
   "spaceKey": "Spațiu",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Piesa anterioară",
+  "mediaTrackNextKey": "Piesa următoare"
 }

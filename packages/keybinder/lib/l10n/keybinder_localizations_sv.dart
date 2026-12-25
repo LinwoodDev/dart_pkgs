@@ -9,10 +9,10 @@ class KeybinderLocalizationsSv extends KeybinderLocalizations {
   KeybinderLocalizationsSv([String locale = 'sv']) : super(locale);
 
   @override
-  String get clickToSet => 'Klicka för att ställa in';
+  String get clickToSet => 'Klicka för att välja kortkommando';
 
   @override
-  String get pressAnyKey => 'Tryck på valfri tangent...';
+  String get pressAnyKey => 'Tryck på valfri tangent…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsSv extends KeybinderLocalizations {
   String get reset => 'Återställ';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Mellanslag';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Föregående spår';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Nästa spår';
 }

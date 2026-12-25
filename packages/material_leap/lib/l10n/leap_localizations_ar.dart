@@ -22,19 +22,19 @@ class LeapLocalizationsAr extends LeapLocalizations {
   String get blue => 'أزرق';
 
   @override
-  String get minimize => 'صغّر';
+  String get minimize => 'تصغير';
 
   @override
   String get maximize => 'تكبير';
 
   @override
-  String get close => 'أغلق';
+  String get close => 'إغلاق';
 
   @override
-  String get exitAlwaysOnTop => 'الخروج من البقاء فوق النوافذ الاخرى';
+  String get exitAlwaysOnTop => 'إلغاء البقاء دائمًا في المقدمة';
 
   @override
-  String get alwaysOnTop => 'البقاء فوق النوافذ الاخرى';
+  String get alwaysOnTop => 'البقاء دائمًا في المقدمة';
 
   @override
   String get exitFullScreen => 'الخروج من ملء الشاشة';
@@ -43,25 +43,25 @@ class LeapLocalizationsAr extends LeapLocalizations {
   String get fullScreen => 'ملء الشاشة';
 
   @override
-  String get restore => 'إستعادة';
+  String get restore => 'استعادة الحجم السابق';
 
   @override
-  String get copyMessage => 'نسخ إلى الحافظة';
+  String get copyMessage => 'تم النسخ إلى الحافظة';
 
   @override
   String get reset => 'إعادة التعيين';
 
   @override
-  String get shouldNotEmpty => 'يجب ألا تكون هذه القيمة فارغة';
+  String get shouldNotEmpty => 'لا يمكن ترك هذا الحقل فارغًا';
 
   @override
-  String get alreadyExists => 'هذا العنصر موجود بالفعل';
+  String get alreadyExists => 'هذا الاسم مستخدم بالفعل';
 
   @override
   String get create => 'إنشاء';
 
   @override
-  String get enterName => 'يرجى إدخال اسم';
+  String get enterName => 'أدخل اسمًا';
 
   @override
   String get name => 'الاسم';

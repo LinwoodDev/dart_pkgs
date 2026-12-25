@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Klik om te stel",
-  "pressAnyKey": "Druk enige sleutel...",
+  "clickToSet": "Klik om ’n kortpad te stel",
+  "pressAnyKey": "Druk enige toets…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Herstel",
   "spaceKey": "Spasie",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Vorige snit",
+  "mediaTrackNextKey": "Volgende snit"
 }

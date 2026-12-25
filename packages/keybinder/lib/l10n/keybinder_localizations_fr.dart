@@ -9,10 +9,10 @@ class KeybinderLocalizationsFr extends KeybinderLocalizations {
   KeybinderLocalizationsFr([String locale = 'fr']) : super(locale);
 
   @override
-  String get clickToSet => 'Cliquer pour définir';
+  String get clickToSet => 'Cliquez pour définir un raccourci';
 
   @override
-  String get pressAnyKey => 'Appuyez sur une touche...';
+  String get pressAnyKey => 'Appuyez sur une touche…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsFr extends KeybinderLocalizations {
   String get reset => 'Réinitialiser';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Espace';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Piste précédente';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Piste suivante';
 }

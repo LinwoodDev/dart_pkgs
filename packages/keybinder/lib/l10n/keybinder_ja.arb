@@ -1,12 +1,12 @@
 {
   "clickToSet": "クリックして設定",
-  "pressAnyKey": "キーを押してください...",
+  "pressAnyKey": "いずれかのキーを押してください…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "リセット",
   "spaceKey": "スペース",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "前のトラック",
+  "mediaTrackNextKey": "次のトラック"
 }

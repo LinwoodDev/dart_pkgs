@@ -12,13 +12,13 @@ class KeybinderLocalizationsRo extends KeybinderLocalizations {
   String get clickToSet => 'Faceți clic pentru a seta';
 
   @override
-  String get pressAnyKey => 'Apăsați orice tastă...';
+  String get pressAnyKey => 'Apăsați orice tastă…';
 
   @override
   String get controlKey => 'Ctrl';
 
   @override
-  String get shiftKey => 'Schimb';
+  String get shiftKey => 'Shift';
 
   @override
   String get altKey => 'Alt';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsRo extends KeybinderLocalizations {
   String get reset => 'Resetează';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Spațiu';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Piesa anterioară';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Piesa următoare';
 }

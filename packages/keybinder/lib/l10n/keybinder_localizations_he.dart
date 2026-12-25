@@ -9,10 +9,10 @@ class KeybinderLocalizationsHe extends KeybinderLocalizations {
   KeybinderLocalizationsHe([String locale = 'he']) : super(locale);
 
   @override
-  String get clickToSet => 'לחץ להגדרה';
+  String get clickToSet => 'לחצו להגדרה';
 
   @override
-  String get pressAnyKey => 'לחץ על מקש כלשהו...';
+  String get pressAnyKey => 'לחצו על מקש כלשהו…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -27,14 +27,14 @@ class KeybinderLocalizationsHe extends KeybinderLocalizations {
   String get metaKey => 'Meta';
 
   @override
-  String get reset => 'אפס';
+  String get reset => 'איפוס';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'רווח';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'הרצועה הקודמת';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'הרצועה הבאה';
 }

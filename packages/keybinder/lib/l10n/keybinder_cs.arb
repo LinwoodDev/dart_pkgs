@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Kliknutím nastavte",
-  "pressAnyKey": "Stiskněte libovolnou klávesu...",
+  "clickToSet": "Kliknutím nastavíte zkratku",
+  "pressAnyKey": "Stiskněte libovolnou klávesu…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Resetovat",
-  "spaceKey": "Prostor",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "Mezerník",
+  "mediaTrackPreviousKey": "Předchozí skladba",
+  "mediaTrackNextKey": "Další skladba"
 }

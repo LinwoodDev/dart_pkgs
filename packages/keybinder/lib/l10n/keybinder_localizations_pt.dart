@@ -9,10 +9,45 @@ class KeybinderLocalizationsPt extends KeybinderLocalizations {
   KeybinderLocalizationsPt([String locale = 'pt']) : super(locale);
 
   @override
-  String get clickToSet => 'Clique para definir';
+  String get clickToSet => 'Clique para definir um atalho';
 
   @override
-  String get pressAnyKey => 'Pressione qualquer tecla...';
+  String get pressAnyKey => 'Prima qualquer tecla…';
+
+  @override
+  String get controlKey => 'Ctrl';
+
+  @override
+  String get shiftKey => 'Shift';
+
+  @override
+  String get altKey => 'Alt';
+
+  @override
+  String get metaKey => 'Meta';
+
+  @override
+  String get reset => 'Repor';
+
+  @override
+  String get spaceKey => 'Espaço';
+
+  @override
+  String get mediaTrackPreviousKey => 'Faixa anterior';
+
+  @override
+  String get mediaTrackNextKey => 'Faixa seguinte';
+}
+
+/// The translations for Portuguese, as used in Brazil (`pt_BR`).
+class KeybinderLocalizationsPtBr extends KeybinderLocalizationsPt {
+  KeybinderLocalizationsPtBr() : super('pt_BR');
+
+  @override
+  String get clickToSet => 'Clique para definir um atalho';
+
+  @override
+  String get pressAnyKey => 'Pressione qualquer tecla…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,37 +65,11 @@ class KeybinderLocalizationsPt extends KeybinderLocalizations {
   String get reset => 'Redefinir';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Espaço';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Faixa anterior';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
-}
-
-/// The translations for Portuguese, as used in Brazil (`pt_BR`).
-class KeybinderLocalizationsPtBr extends KeybinderLocalizationsPt {
-  KeybinderLocalizationsPtBr() : super('pt_BR');
-
-  @override
-  String get clickToSet => 'Clique para definir';
-
-  @override
-  String get pressAnyKey => 'Pressione qualquer tecla...';
-
-  @override
-  String get controlKey => 'Ctrl';
-
-  @override
-  String get shiftKey => 'Turno';
-
-  @override
-  String get altKey => 'Alt';
-
-  @override
-  String get metaKey => 'Meta';
-
-  @override
-  String get reset => 'Redefinir';
+  String get mediaTrackNextKey => 'Próxima faixa';
 }

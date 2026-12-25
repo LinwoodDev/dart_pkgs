@@ -13,7 +13,7 @@ class LeapLocalizationsZh extends LeapLocalizations {
   String get color => '颜色';
 
   @override
-  String get red => '红色的';
+  String get red => '红色';
 
   @override
   String get green => '绿色';
@@ -31,10 +31,10 @@ class LeapLocalizationsZh extends LeapLocalizations {
   String get close => '关闭';
 
   @override
-  String get exitAlwaysOnTop => '总是在顶部退出';
+  String get exitAlwaysOnTop => '取消置顶';
 
   @override
-  String get alwaysOnTop => '总是在顶端';
+  String get alwaysOnTop => '窗口置顶';
 
   @override
   String get exitFullScreen => '退出全屏';
@@ -43,31 +43,31 @@ class LeapLocalizationsZh extends LeapLocalizations {
   String get fullScreen => '全屏';
 
   @override
-  String get restore => '恢复';
+  String get restore => '还原';
 
   @override
-  String get copyMessage => '复制到剪贴板';
+  String get copyMessage => '已复制到剪贴板';
 
   @override
   String get reset => '重置';
 
   @override
-  String get shouldNotEmpty => '此值不应为空';
+  String get shouldNotEmpty => '此项不能为空';
 
   @override
-  String get alreadyExists => '此元素已存在';
+  String get alreadyExists => '该名称已被使用';
 
   @override
   String get create => '创建';
 
   @override
-  String get enterName => '请输入一个名称';
+  String get enterName => '请输入名称';
 
   @override
   String get name => '名称';
 
   @override
-  String get invalidName => '无效的名称';
+  String get invalidName => '名称无效';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -78,13 +78,13 @@ class LeapLocalizationsZhHant extends LeapLocalizationsZh {
   String get color => '顏色';
 
   @override
-  String get red => '紅';
+  String get red => '紅色';
 
   @override
-  String get green => '綠';
+  String get green => '綠色';
 
   @override
-  String get blue => '藍';
+  String get blue => '藍色';
 
   @override
   String get minimize => '最小化';
@@ -96,19 +96,19 @@ class LeapLocalizationsZhHant extends LeapLocalizationsZh {
   String get close => '關閉';
 
   @override
-  String get exitAlwaysOnTop => '退出置頂';
+  String get exitAlwaysOnTop => '取消置頂';
 
   @override
-  String get alwaysOnTop => '置頂';
+  String get alwaysOnTop => '視窗置頂';
 
   @override
-  String get exitFullScreen => '退出全螢幕';
+  String get exitFullScreen => '結束全螢幕模式';
 
   @override
   String get fullScreen => '全螢幕';
 
   @override
-  String get restore => '恢復';
+  String get restore => '還原';
 
   @override
   String get copyMessage => '已複製到剪貼簿';
@@ -120,7 +120,7 @@ class LeapLocalizationsZhHant extends LeapLocalizationsZh {
   String get shouldNotEmpty => '此欄位必填';
 
   @override
-  String get alreadyExists => '此元素已存在';
+  String get alreadyExists => '此名稱已被使用';
 
   @override
   String get create => '建立';

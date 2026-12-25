@@ -22,46 +22,46 @@ class LeapLocalizationsCa extends LeapLocalizations {
   String get blue => 'Blau';
 
   @override
-  String get minimize => 'Minimitzar';
+  String get minimize => 'Minimitza';
 
   @override
-  String get maximize => 'Maximitzar';
+  String get maximize => 'Maximitza';
 
   @override
-  String get close => 'Tancar';
+  String get close => 'Tanca';
 
   @override
-  String get exitAlwaysOnTop => 'Sortir de Sempre a dalt';
+  String get exitAlwaysOnTop => 'Desactiva «Sempre al davant»';
 
   @override
-  String get alwaysOnTop => 'Sempre a dalt';
+  String get alwaysOnTop => 'Sempre al davant';
 
   @override
-  String get exitFullScreen => 'Sortir de Pantalla completa';
+  String get exitFullScreen => 'Surt de la pantalla completa';
 
   @override
   String get fullScreen => 'Pantalla completa';
 
   @override
-  String get restore => 'Restaurar';
+  String get restore => 'Restaura';
 
   @override
-  String get copyMessage => 'Copiat al porta-retalls';
+  String get copyMessage => 'S’ha copiat al porta-retalls';
 
   @override
-  String get reset => 'Restablir';
+  String get reset => 'Restableix';
 
   @override
-  String get shouldNotEmpty => 'Aquest valor no hauria d\'estar buit';
+  String get shouldNotEmpty => 'Aquest camp no pot estar buit';
 
   @override
-  String get alreadyExists => 'Aquest element ja existeix';
+  String get alreadyExists => 'Aquest nom ja està en ús';
 
   @override
-  String get create => 'Crear';
+  String get create => 'Crea';
 
   @override
-  String get enterName => 'Si us plau, introduïu un nom';
+  String get enterName => 'Introdueix un nom';
 
   @override
   String get name => 'Nom';

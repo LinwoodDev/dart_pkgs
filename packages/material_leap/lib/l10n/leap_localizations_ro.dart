@@ -28,16 +28,16 @@ class LeapLocalizationsRo extends LeapLocalizations {
   String get maximize => 'Maximizează';
 
   @override
-  String get close => 'Inchide';
+  String get close => 'Închide';
 
   @override
-  String get exitAlwaysOnTop => 'Ieșiți întotdeauna sus';
+  String get exitAlwaysOnTop => 'Dezactivează „Mereu deasupra”';
 
   @override
-  String get alwaysOnTop => 'Întotdeauna sus';
+  String get alwaysOnTop => 'Mereu deasupra';
 
   @override
-  String get exitFullScreen => 'Ieșiți din ecran complet';
+  String get exitFullScreen => 'Ieși din modul ecran complet';
 
   @override
   String get fullScreen => 'Ecran complet';
@@ -52,20 +52,20 @@ class LeapLocalizationsRo extends LeapLocalizations {
   String get reset => 'Resetează';
 
   @override
-  String get shouldNotEmpty => 'Această valoare nu trebuie să fie goală';
+  String get shouldNotEmpty => 'Acest câmp nu poate fi gol';
 
   @override
-  String get alreadyExists => 'Acest element există deja';
+  String get alreadyExists => 'Acest nume este deja folosit';
 
   @override
-  String get create => 'Crează';
+  String get create => 'Creează';
 
   @override
-  String get enterName => 'Te rugăm să introduci un nume';
+  String get enterName => 'Introduceți un nume';
 
   @override
   String get name => 'Nume';
 
   @override
-  String get invalidName => 'Nume invalid';
+  String get invalidName => 'Nume nevalid';
 }

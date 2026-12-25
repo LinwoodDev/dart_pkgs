@@ -31,10 +31,10 @@ class LeapLocalizationsKo extends LeapLocalizations {
   String get close => '닫기';
 
   @override
-  String get exitAlwaysOnTop => '항상 위에 종료';
+  String get exitAlwaysOnTop => '항상 위에 표시 해제';
 
   @override
-  String get alwaysOnTop => '항상 위에';
+  String get alwaysOnTop => '항상 위에 표시';
 
   @override
   String get exitFullScreen => '전체 화면 종료';
@@ -43,22 +43,22 @@ class LeapLocalizationsKo extends LeapLocalizations {
   String get fullScreen => '전체 화면';
 
   @override
-  String get restore => '복원';
+  String get restore => '이전 크기로 복원';
 
   @override
-  String get copyMessage => '클립보드에 복사됨';
+  String get copyMessage => '클립보드에 복사했습니다';
 
   @override
   String get reset => '초기화';
 
   @override
-  String get shouldNotEmpty => '이 값은 비워둘 수 없습니다';
+  String get shouldNotEmpty => '이 입력란은 비워 둘 수 없습니다';
 
   @override
-  String get alreadyExists => '이 요소는 이미 존재합니다';
+  String get alreadyExists => '이미 사용 중인 이름입니다';
 
   @override
-  String get create => '생성';
+  String get create => '만들기';
 
   @override
   String get enterName => '이름을 입력하세요';
@@ -67,5 +67,5 @@ class LeapLocalizationsKo extends LeapLocalizations {
   String get name => '이름';
 
   @override
-  String get invalidName => '잘못된 이름';
+  String get invalidName => '잘못된 이름입니다';
 }

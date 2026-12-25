@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Clique para definir",
-  "pressAnyKey": "Pressione qualquer tecla...",
+  "clickToSet": "Clique para definir um atalho",
+  "pressAnyKey": "Prima qualquer tecla…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
-  "reset": "Redefinir",
+  "reset": "Repor",
   "spaceKey": "Espaço",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Faixa anterior",
+  "mediaTrackNextKey": "Faixa seguinte"
 }

@@ -31,10 +31,10 @@ class LeapLocalizationsDe extends LeapLocalizations {
   String get close => 'Schließen';
 
   @override
-  String get exitAlwaysOnTop => 'Immer im Vordergrund beenden';
+  String get exitAlwaysOnTop => '„Immer im Vordergrund“ deaktivieren';
 
   @override
-  String get alwaysOnTop => 'Immer oben';
+  String get alwaysOnTop => 'Immer im Vordergrund';
 
   @override
   String get exitFullScreen => 'Vollbild beenden';
@@ -46,22 +46,22 @@ class LeapLocalizationsDe extends LeapLocalizations {
   String get restore => 'Wiederherstellen';
 
   @override
-  String get copyMessage => 'In Zwischenablage kopiert';
+  String get copyMessage => 'In die Zwischenablage kopiert';
 
   @override
   String get reset => 'Zurücksetzen';
 
   @override
-  String get shouldNotEmpty => 'Dieser Wert darf nicht leer sein';
+  String get shouldNotEmpty => 'Dieses Feld darf nicht leer sein';
 
   @override
-  String get alreadyExists => 'Dieses Element existiert bereits';
+  String get alreadyExists => 'Dieser Name ist bereits vergeben';
 
   @override
-  String get create => 'Anlegen';
+  String get create => 'Erstellen';
 
   @override
-  String get enterName => 'Bitte geben Sie einen Namen ein';
+  String get enterName => 'Namen eingeben';
 
   @override
   String get name => 'Name';

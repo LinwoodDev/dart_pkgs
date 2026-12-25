@@ -9,10 +9,10 @@ class KeybinderLocalizationsNo extends KeybinderLocalizations {
   KeybinderLocalizationsNo([String locale = 'no']) : super(locale);
 
   @override
-  String get clickToSet => 'Klikk for å angi';
+  String get clickToSet => 'Klikk for å angi en hurtigtast';
 
   @override
-  String get pressAnyKey => 'Trykk på en tast...';
+  String get pressAnyKey => 'Trykk på en tast…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsNo extends KeybinderLocalizations {
   String get reset => 'Tilbakestill';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Mellomrom';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Forrige spor';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Neste spor';
 }

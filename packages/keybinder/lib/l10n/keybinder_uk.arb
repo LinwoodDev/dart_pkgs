@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Натисніть, щоб встановити",
-  "pressAnyKey": "Натисніть будь-яку клавішу...",
-  "controlKey": "Сtrl",
-  "shiftKey": "Зсув",
+  "clickToSet": "Натисніть, щоб призначити",
+  "pressAnyKey": "Натисніть будь-яку клавішу…",
+  "controlKey": "Ctrl",
+  "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Скинути",
-  "spaceKey": "З відступом",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "Пробіл",
+  "mediaTrackPreviousKey": "Попередній трек",
+  "mediaTrackNextKey": "Наступний трек"
 }

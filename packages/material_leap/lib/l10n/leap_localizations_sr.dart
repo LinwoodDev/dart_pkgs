@@ -31,13 +31,13 @@ class LeapLocalizationsSr extends LeapLocalizations {
   String get close => 'Затвори';
 
   @override
-  String get exitAlwaysOnTop => 'Изађи из Увек на врху';
+  String get exitAlwaysOnTop => 'Искључи „Увек на врху“';
 
   @override
   String get alwaysOnTop => 'Увек на врху';
 
   @override
-  String get exitFullScreen => 'Изађи из целог екрана';
+  String get exitFullScreen => 'Изађи из режима целог екрана';
 
   @override
   String get fullScreen => 'Цео екран';
@@ -52,20 +52,20 @@ class LeapLocalizationsSr extends LeapLocalizations {
   String get reset => 'Ресетуј';
 
   @override
-  String get shouldNotEmpty => 'Ова вредност не сме бити празна';
+  String get shouldNotEmpty => 'Ово поље не сме бити празно';
 
   @override
-  String get alreadyExists => 'Овај елемент већ постоји';
+  String get alreadyExists => 'Овај назив је већ у употреби';
 
   @override
   String get create => 'Направи';
 
   @override
-  String get enterName => 'Молимо унесите име';
+  String get enterName => 'Унесите назив';
 
   @override
-  String get name => 'Име';
+  String get name => 'Назив';
 
   @override
-  String get invalidName => 'Неважеће име';
+  String get invalidName => 'Неисправан назив';
 }

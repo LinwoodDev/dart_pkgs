@@ -9,16 +9,16 @@ class KeybinderLocalizationsNl extends KeybinderLocalizations {
   KeybinderLocalizationsNl([String locale = 'nl']) : super(locale);
 
   @override
-  String get clickToSet => 'Klik om in te stellen';
+  String get clickToSet => 'Klik om een sneltoets in te stellen';
 
   @override
-  String get pressAnyKey => 'Druk op een toets...';
+  String get pressAnyKey => 'Druk op een toets…';
 
   @override
   String get controlKey => 'Ctrl';
 
   @override
-  String get shiftKey => 'Verschuiving';
+  String get shiftKey => 'Shift';
 
   @override
   String get altKey => 'Alt';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsNl extends KeybinderLocalizations {
   String get reset => 'Resetten';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Spatiebalk';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Vorig nummer';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Volgend nummer';
 }

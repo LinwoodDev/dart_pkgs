@@ -1,12 +1,12 @@
 {
-  "clickToSet": "לחץ להגדרה",
-  "pressAnyKey": "לחץ על מקש כלשהו...",
+  "clickToSet": "לחצו להגדרה",
+  "pressAnyKey": "לחצו על מקש כלשהו…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
-  "reset": "אפס",
+  "reset": "איפוס",
   "spaceKey": "רווח",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "הרצועה הקודמת",
+  "mediaTrackNextKey": "הרצועה הבאה"
 }

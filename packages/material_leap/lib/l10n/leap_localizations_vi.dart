@@ -31,10 +31,10 @@ class LeapLocalizationsVi extends LeapLocalizations {
   String get close => 'Đóng';
 
   @override
-  String get exitAlwaysOnTop => 'Tắt Luôn ở trên cùng';
+  String get exitAlwaysOnTop => 'Tắt chế độ luôn hiển thị trên cùng';
 
   @override
-  String get alwaysOnTop => 'Luôn ở trên cùng';
+  String get alwaysOnTop => 'Luôn hiển thị trên cùng';
 
   @override
   String get exitFullScreen => 'Thoát toàn màn hình';
@@ -43,19 +43,19 @@ class LeapLocalizationsVi extends LeapLocalizations {
   String get fullScreen => 'Toàn màn hình';
 
   @override
-  String get restore => 'Khôi phục';
+  String get restore => 'Khôi phục kích thước cũ';
 
   @override
-  String get copyMessage => 'Đã sao chép vào bộ nhớ tạm';
+  String get copyMessage => 'Đã sao chép vào bộ nhớ tạm';
 
   @override
   String get reset => 'Đặt lại';
 
   @override
-  String get shouldNotEmpty => 'Giá trị này không nên để trống';
+  String get shouldNotEmpty => 'Không được để trống trường này';
 
   @override
-  String get alreadyExists => 'Phần tử này đã tồn tại';
+  String get alreadyExists => 'Tên này đã được sử dụng';
 
   @override
   String get create => 'Tạo mới';
@@ -64,7 +64,7 @@ class LeapLocalizationsVi extends LeapLocalizations {
   String get enterName => 'Vui lòng nhập tên';
 
   @override
-  String get name => 'Tiêu đề';
+  String get name => 'Tên';
 
   @override
   String get invalidName => 'Tên không hợp lệ';

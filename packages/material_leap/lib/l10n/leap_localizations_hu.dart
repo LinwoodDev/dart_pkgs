@@ -28,16 +28,16 @@ class LeapLocalizationsHu extends LeapLocalizations {
   String get maximize => 'Teljes méret';
 
   @override
-  String get close => 'Bezár';
+  String get close => 'Bezárás';
 
   @override
-  String get exitAlwaysOnTop => 'Kilépés a Mindig felül módból';
+  String get exitAlwaysOnTop => 'A „Mindig felül” kikapcsolása';
 
   @override
   String get alwaysOnTop => 'Mindig felül';
 
   @override
-  String get exitFullScreen => 'Kilépés a teljes képernyőből';
+  String get exitFullScreen => 'Kilépés a teljes képernyős módból';
 
   @override
   String get fullScreen => 'Teljes képernyő';
@@ -52,16 +52,16 @@ class LeapLocalizationsHu extends LeapLocalizations {
   String get reset => 'Visszaállítás';
 
   @override
-  String get shouldNotEmpty => 'Nem hagyhatja üresen';
+  String get shouldNotEmpty => 'Ez a mező nem lehet üres';
 
   @override
-  String get alreadyExists => 'Ez az elem már létezik';
+  String get alreadyExists => 'Ez a név már foglalt';
 
   @override
   String get create => 'Létrehozás';
 
   @override
-  String get enterName => 'Kérjük, adjon meg egy nevet';
+  String get enterName => 'Adjon meg egy nevet';
 
   @override
   String get name => 'Név';

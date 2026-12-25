@@ -31,16 +31,16 @@ class LeapLocalizationsFi extends LeapLocalizations {
   String get close => 'Sulje';
 
   @override
-  String get exitAlwaysOnTop => 'Poistu Aina Päältä';
+  String get exitAlwaysOnTop => 'Poista asetus ”Aina päällimmäisenä”';
 
   @override
-  String get alwaysOnTop => 'Aina Ylhäällä';
+  String get alwaysOnTop => 'Aina päällimmäisenä';
 
   @override
-  String get exitFullScreen => 'Poistu Koko Näyttötilasta';
+  String get exitFullScreen => 'Poistu koko näytön tilasta';
 
   @override
-  String get fullScreen => 'Koko Näyttö';
+  String get fullScreen => 'Koko näyttö';
 
   @override
   String get restore => 'Palauta';
@@ -52,10 +52,10 @@ class LeapLocalizationsFi extends LeapLocalizations {
   String get reset => 'Palauta';
 
   @override
-  String get shouldNotEmpty => 'Tämä arvo ei saa olla tyhjä';
+  String get shouldNotEmpty => 'Kenttä ei saa olla tyhjä';
 
   @override
-  String get alreadyExists => 'Tämä elementti on jo olemassa';
+  String get alreadyExists => 'Tämä nimi on jo käytössä';
 
   @override
   String get create => 'Luo';

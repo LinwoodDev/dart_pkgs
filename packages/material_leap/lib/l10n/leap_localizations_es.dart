@@ -31,7 +31,7 @@ class LeapLocalizationsEs extends LeapLocalizations {
   String get close => 'Cerrar';
 
   @override
-  String get exitAlwaysOnTop => 'Salir siempre arriba';
+  String get exitAlwaysOnTop => 'Desactivar «Siempre encima»';
 
   @override
   String get alwaysOnTop => 'Siempre encima';
@@ -52,20 +52,20 @@ class LeapLocalizationsEs extends LeapLocalizations {
   String get reset => 'Restablecer';
 
   @override
-  String get shouldNotEmpty => 'Este valor no debe estar vacío';
+  String get shouldNotEmpty => 'Este campo no puede estar vacío';
 
   @override
-  String get alreadyExists => 'Este elemento ya existe';
+  String get alreadyExists => 'Este nombre ya está en uso';
 
   @override
   String get create => 'Crear';
 
   @override
-  String get enterName => 'Por favor ingrese un nombre';
+  String get enterName => 'Introduce un nombre';
 
   @override
   String get name => 'Nombre';
 
   @override
-  String get invalidName => 'Nombre inválido';
+  String get invalidName => 'Nombre no válido';
 }

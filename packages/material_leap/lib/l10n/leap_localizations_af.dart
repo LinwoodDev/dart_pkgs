@@ -28,16 +28,16 @@ class LeapLocalizationsAf extends LeapLocalizations {
   String get maximize => 'Maksimeer';
 
   @override
-  String get close => 'Maak toe';
+  String get close => 'Sluit';
 
   @override
-  String get exitAlwaysOnTop => 'Verlaat Altyd Bo';
+  String get exitAlwaysOnTop => 'Skakel “Altyd bo-op” af';
 
   @override
-  String get alwaysOnTop => 'Altyd Bo';
+  String get alwaysOnTop => 'Altyd bo-op';
 
   @override
-  String get exitFullScreen => 'Verlaat Volskerm';
+  String get exitFullScreen => 'Verlaat volskermmodus';
 
   @override
   String get fullScreen => 'Volskerm';
@@ -46,22 +46,22 @@ class LeapLocalizationsAf extends LeapLocalizations {
   String get restore => 'Herstel';
 
   @override
-  String get copyMessage => 'Gekopieer na knipbord';
+  String get copyMessage => 'Na die knipbord gekopieer';
 
   @override
   String get reset => 'Herstel';
 
   @override
-  String get shouldNotEmpty => 'Hierdie waarde moet nie leeg wees nie';
+  String get shouldNotEmpty => 'Hierdie veld mag nie leeg wees nie';
 
   @override
-  String get alreadyExists => 'Hierdie element bestaan reeds';
+  String get alreadyExists => 'Hierdie naam is reeds in gebruik';
 
   @override
   String get create => 'Skep';
 
   @override
-  String get enterName => 'Voer asseblief \'n naam in';
+  String get enterName => 'Voer ’n naam in';
 
   @override
   String get name => 'Naam';

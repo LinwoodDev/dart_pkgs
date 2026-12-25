@@ -31,31 +31,31 @@ class LeapLocalizationsDa extends LeapLocalizations {
   String get close => 'Luk';
 
   @override
-  String get exitAlwaysOnTop => 'Afslut Altid Øverst';
+  String get exitAlwaysOnTop => 'Slå »Altid øverst« fra';
 
   @override
-  String get alwaysOnTop => 'Altid Øverst';
+  String get alwaysOnTop => 'Altid øverst';
 
   @override
-  String get exitFullScreen => 'Afslut Fuld Skærm';
+  String get exitFullScreen => 'Afslut fuld skærm';
 
   @override
-  String get fullScreen => 'Fuld Skærm';
+  String get fullScreen => 'Fuld skærm';
 
   @override
   String get restore => 'Gendan';
 
   @override
-  String get copyMessage => 'Kopieret til udklipsholder';
+  String get copyMessage => 'Kopieret til udklipsholderen';
 
   @override
   String get reset => 'Nulstil';
 
   @override
-  String get shouldNotEmpty => 'Denne værdi må ikke være tom';
+  String get shouldNotEmpty => 'Dette felt må ikke være tomt';
 
   @override
-  String get alreadyExists => 'Dette element findes allerede';
+  String get alreadyExists => 'Dette navn er allerede i brug';
 
   @override
   String get create => 'Opret';

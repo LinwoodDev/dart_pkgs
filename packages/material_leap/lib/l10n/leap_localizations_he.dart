@@ -22,43 +22,43 @@ class LeapLocalizationsHe extends LeapLocalizations {
   String get blue => 'כחול';
 
   @override
-  String get minimize => 'מזער';
+  String get minimize => 'מזעור';
 
   @override
-  String get maximize => 'הגדל';
+  String get maximize => 'הגדלה';
 
   @override
-  String get close => 'סגור';
+  String get close => 'סגירה';
 
   @override
-  String get exitAlwaysOnTop => 'צא ממצב תמיד למעלה';
+  String get exitAlwaysOnTop => 'ביטול ההצמדה מעל כל החלונות';
 
   @override
-  String get alwaysOnTop => 'תמיד למעלה';
+  String get alwaysOnTop => 'הצמדה מעל כל החלונות';
 
   @override
-  String get exitFullScreen => 'צא ממסך מלא';
+  String get exitFullScreen => 'יציאה ממסך מלא';
 
   @override
   String get fullScreen => 'מסך מלא';
 
   @override
-  String get restore => 'שחזר';
+  String get restore => 'שחזור הגודל הקודם';
 
   @override
   String get copyMessage => 'הועתק ללוח';
 
   @override
-  String get reset => 'אפס';
+  String get reset => 'איפוס';
 
   @override
-  String get shouldNotEmpty => 'ערך זה לא יכול להיות ריק';
+  String get shouldNotEmpty => 'אי אפשר להשאיר את השדה הזה ריק';
 
   @override
-  String get alreadyExists => 'אלמנט זה כבר קיים';
+  String get alreadyExists => 'השם הזה כבר בשימוש';
 
   @override
-  String get create => 'צור';
+  String get create => 'יצירה';
 
   @override
   String get enterName => 'נא להזין שם';
@@ -67,5 +67,5 @@ class LeapLocalizationsHe extends LeapLocalizations {
   String get name => 'שם';
 
   @override
-  String get invalidName => 'שם לא חוקי';
+  String get invalidName => 'שם לא תקין';
 }

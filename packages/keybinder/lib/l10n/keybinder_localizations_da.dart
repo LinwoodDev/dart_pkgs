@@ -9,10 +9,10 @@ class KeybinderLocalizationsDa extends KeybinderLocalizations {
   KeybinderLocalizationsDa([String locale = 'da']) : super(locale);
 
   @override
-  String get clickToSet => 'Klik for at indstille';
+  String get clickToSet => 'Klik for at vælge en genvej';
 
   @override
-  String get pressAnyKey => 'Tryk på en tast...';
+  String get pressAnyKey => 'Tryk på en tast…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsDa extends KeybinderLocalizations {
   String get reset => 'Nulstil';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Mellemrum';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Forrige nummer';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Næste nummer';
 }

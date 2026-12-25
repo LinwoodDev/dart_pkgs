@@ -43,7 +43,7 @@ class LeapLocalizationsTh extends LeapLocalizations {
   String get fullScreen => 'เต็มหน้าจอ';
 
   @override
-  String get restore => 'คืนขนาดหน้าต่าง';
+  String get restore => 'คืนขนาดหน้าต่างเดิม';
 
   @override
   String get copyMessage => 'คัดลอกไปยังคลิปบอร์ดแล้ว';
@@ -52,10 +52,10 @@ class LeapLocalizationsTh extends LeapLocalizations {
   String get reset => 'รีเซ็ต';
 
   @override
-  String get shouldNotEmpty => 'ค่านี้ต้องไม่เว้นว่าง';
+  String get shouldNotEmpty => 'เว้นช่องนี้ว่างไว้ไม่ได้';
 
   @override
-  String get alreadyExists => 'มีรายการนี้อยู่แล้ว';
+  String get alreadyExists => 'มีการใช้ชื่อนี้แล้ว';
 
   @override
   String get create => 'สร้าง';

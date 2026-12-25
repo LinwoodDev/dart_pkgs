@@ -9,10 +9,10 @@ class KeybinderLocalizationsCa extends KeybinderLocalizations {
   KeybinderLocalizationsCa([String locale = 'ca']) : super(locale);
 
   @override
-  String get clickToSet => 'Fes clic per establir';
+  String get clickToSet => 'Fes clic per assignar una drecera';
 
   @override
-  String get pressAnyKey => 'Prem qualsevol tecla...';
+  String get pressAnyKey => 'Prem qualsevol tecla…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -27,14 +27,14 @@ class KeybinderLocalizationsCa extends KeybinderLocalizations {
   String get metaKey => 'Meta';
 
   @override
-  String get reset => 'Restablir';
+  String get reset => 'Restableix';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Espai';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Pista anterior';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Pista següent';
 }

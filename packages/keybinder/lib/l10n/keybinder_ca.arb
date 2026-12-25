@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Fes clic per establir",
-  "pressAnyKey": "Prem qualsevol tecla...",
+  "clickToSet": "Fes clic per assignar una drecera",
+  "pressAnyKey": "Prem qualsevol tecla…",
   "controlKey": "Ctrl",
   "shiftKey": "Maj",
   "altKey": "Alt",
   "metaKey": "Meta",
-  "reset": "Restablir",
+  "reset": "Restableix",
   "spaceKey": "Espai",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Pista anterior",
+  "mediaTrackNextKey": "Pista següent"
 }

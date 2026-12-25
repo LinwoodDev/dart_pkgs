@@ -31,13 +31,13 @@ class LeapLocalizationsPl extends LeapLocalizations {
   String get close => 'Zamknij';
 
   @override
-  String get exitAlwaysOnTop => 'Wyjdź zawsze na wierzchu';
+  String get exitAlwaysOnTop => 'Wyłącz tryb „Zawsze na wierzchu”';
 
   @override
-  String get alwaysOnTop => 'Zawsze na górze';
+  String get alwaysOnTop => 'Zawsze na wierzchu';
 
   @override
-  String get exitFullScreen => 'Zamknij pełny ekran';
+  String get exitFullScreen => 'Wyjdź z trybu pełnoekranowego';
 
   @override
   String get fullScreen => 'Pełny ekran';
@@ -52,13 +52,13 @@ class LeapLocalizationsPl extends LeapLocalizations {
   String get reset => 'Resetuj';
 
   @override
-  String get shouldNotEmpty => 'Ta wartość nie powinna być pusta';
+  String get shouldNotEmpty => 'To pole nie może być puste';
 
   @override
-  String get alreadyExists => 'Ten element już istnieje';
+  String get alreadyExists => 'Ta nazwa jest już zajęta';
 
   @override
-  String get create => 'Stwórz';
+  String get create => 'Utwórz';
 
   @override
   String get enterName => 'Wprowadź nazwę';

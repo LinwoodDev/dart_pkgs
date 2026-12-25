@@ -9,10 +9,10 @@ class KeybinderLocalizationsCs extends KeybinderLocalizations {
   KeybinderLocalizationsCs([String locale = 'cs']) : super(locale);
 
   @override
-  String get clickToSet => 'Kliknutím nastavte';
+  String get clickToSet => 'Kliknutím nastavíte zkratku';
 
   @override
-  String get pressAnyKey => 'Stiskněte libovolnou klávesu...';
+  String get pressAnyKey => 'Stiskněte libovolnou klávesu…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsCs extends KeybinderLocalizations {
   String get reset => 'Resetovat';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Mezerník';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Předchozí skladba';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Další skladba';
 }

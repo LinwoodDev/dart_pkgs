@@ -1,12 +1,12 @@
 {
   "clickToSet": "클릭하여 설정",
-  "pressAnyKey": "키를 누르세요...",
+  "pressAnyKey": "아무 키나 누르세요…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "초기화",
-  "spaceKey": "공간",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "스페이스바",
+  "mediaTrackPreviousKey": "이전 트랙",
+  "mediaTrackNextKey": "다음 트랙"
 }

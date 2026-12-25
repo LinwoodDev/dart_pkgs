@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Klicka för att ställa in",
-  "pressAnyKey": "Tryck på valfri tangent...",
+  "clickToSet": "Klicka för att välja kortkommando",
+  "pressAnyKey": "Tryck på valfri tangent…",
   "controlKey": "Ctrl",
   "shiftKey": "Skift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Återställ",
   "spaceKey": "Mellanslag",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Föregående spår",
+  "mediaTrackNextKey": "Nästa spår"
 }

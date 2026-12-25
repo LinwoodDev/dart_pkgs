@@ -31,19 +31,19 @@ class LeapLocalizationsJa extends LeapLocalizations {
   String get close => '閉じる';
 
   @override
-  String get exitAlwaysOnTop => '常に手前に表示を終了';
+  String get exitAlwaysOnTop => '最前面への固定を解除';
 
   @override
-  String get alwaysOnTop => '常に一番上に';
+  String get alwaysOnTop => '常に最前面に表示';
 
   @override
   String get exitFullScreen => '全画面表示を終了';
 
   @override
-  String get fullScreen => '全画面';
+  String get fullScreen => '全画面表示';
 
   @override
-  String get restore => '復元';
+  String get restore => '元のサイズに戻す';
 
   @override
   String get copyMessage => 'クリップボードにコピーしました';
@@ -52,10 +52,10 @@ class LeapLocalizationsJa extends LeapLocalizations {
   String get reset => 'リセット';
 
   @override
-  String get shouldNotEmpty => 'この値は空にできません';
+  String get shouldNotEmpty => 'この項目は必須です';
 
   @override
-  String get alreadyExists => 'この要素は既に存在します';
+  String get alreadyExists => 'この名前はすでに使われています';
 
   @override
   String get create => '作成';
@@ -67,5 +67,5 @@ class LeapLocalizationsJa extends LeapLocalizations {
   String get name => '名前';
 
   @override
-  String get invalidName => '無効な名前';
+  String get invalidName => '名前が無効です';
 }

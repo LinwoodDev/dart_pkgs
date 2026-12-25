@@ -31,16 +31,16 @@ class LeapLocalizationsEl extends LeapLocalizations {
   String get close => 'Κλείσιμο';
 
   @override
-  String get exitAlwaysOnTop => 'Έξοδος Πάντα Ανοιχτά';
+  String get exitAlwaysOnTop => 'Απενεργοποίηση «Πάντα σε πρώτο πλάνο»';
 
   @override
-  String get alwaysOnTop => 'Πάντα Ανοιχτό';
+  String get alwaysOnTop => 'Πάντα σε πρώτο πλάνο';
 
   @override
-  String get exitFullScreen => 'Έξοδος Από Πλήρη Οθόνη';
+  String get exitFullScreen => 'Έξοδος από την πλήρη οθόνη';
 
   @override
-  String get fullScreen => 'Πλήρης Οθόνη';
+  String get fullScreen => 'Πλήρης οθόνη';
 
   @override
   String get restore => 'Επαναφορά';
@@ -52,16 +52,16 @@ class LeapLocalizationsEl extends LeapLocalizations {
   String get reset => 'Επαναφορά';
 
   @override
-  String get shouldNotEmpty => 'Αυτή η τιμή δεν πρέπει να είναι κενή';
+  String get shouldNotEmpty => 'Το πεδίο δεν μπορεί να είναι κενό';
 
   @override
-  String get alreadyExists => 'Αυτό το στοιχείο υπάρχει ήδη';
+  String get alreadyExists => 'Αυτό το όνομα χρησιμοποιείται ήδη';
 
   @override
   String get create => 'Δημιουργία';
 
   @override
-  String get enterName => 'Παρακαλώ εισάγετε ένα όνομα';
+  String get enterName => 'Πληκτρολογήστε ένα όνομα';
 
   @override
   String get name => 'Όνομα';

@@ -12,7 +12,7 @@ class KeybinderLocalizationsHu extends KeybinderLocalizations {
   String get clickToSet => 'Kattintson a beállításhoz';
 
   @override
-  String get pressAnyKey => 'Nyomjon meg egy gombot...';
+  String get pressAnyKey => 'Nyomjon meg egy tetszőleges billentyűt…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsHu extends KeybinderLocalizations {
   String get reset => 'Visszaállítás';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Szóköz';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Előző szám';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Következő szám';
 }

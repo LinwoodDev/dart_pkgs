@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Klik for at indstille",
-  "pressAnyKey": "Tryk på en tast...",
+  "clickToSet": "Klik for at vælge en genvej",
+  "pressAnyKey": "Tryk på en tast…",
   "controlKey": "Ctrl",
   "shiftKey": "Skift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Nulstil",
   "spaceKey": "Mellemrum",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Forrige nummer",
+  "mediaTrackNextKey": "Næste nummer"
 }

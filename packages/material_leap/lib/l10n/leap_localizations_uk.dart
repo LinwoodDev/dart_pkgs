@@ -31,10 +31,10 @@ class LeapLocalizationsUk extends LeapLocalizations {
   String get close => 'Закрити';
 
   @override
-  String get exitAlwaysOnTop => 'Вийти з режиму \"Завжди зверху\"';
+  String get exitAlwaysOnTop => 'Вимкнути режим «Поверх усіх вікон»';
 
   @override
-  String get alwaysOnTop => 'Завжди вгорі';
+  String get alwaysOnTop => 'Поверх усіх вікон';
 
   @override
   String get exitFullScreen => 'Вийти з повноекранного режиму';
@@ -46,26 +46,26 @@ class LeapLocalizationsUk extends LeapLocalizations {
   String get restore => 'Відновити';
 
   @override
-  String get copyMessage => 'Скопійовано до буферу обміну';
+  String get copyMessage => 'Скопійовано до буфера обміну';
 
   @override
   String get reset => 'Скинути';
 
   @override
-  String get shouldNotEmpty => 'Це значення не може бути порожнім';
+  String get shouldNotEmpty => 'Поле не може бути порожнім';
 
   @override
-  String get alreadyExists => 'Цей елемент уже існує';
+  String get alreadyExists => 'Ця назва вже використовується';
 
   @override
   String get create => 'Створити';
 
   @override
-  String get enterName => 'Будь ласка, введіть ім\'я';
+  String get enterName => 'Введіть назву';
 
   @override
-  String get name => 'Ім\'я';
+  String get name => 'Назва';
 
   @override
-  String get invalidName => 'Невірне ім\'я';
+  String get invalidName => 'Недопустима назва';
 }

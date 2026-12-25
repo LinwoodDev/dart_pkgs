@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Klicken zum Einstellen",
-  "pressAnyKey": "Drücke eine beliebige Taste...",
+  "clickToSet": "Zum Zuweisen klicken",
+  "pressAnyKey": "Beliebige Taste drücken …",
   "controlKey": "Strg",
   "shiftKey": "Umschalt",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Zurücksetzen",
-  "spaceKey": "Raum",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "Leertaste",
+  "mediaTrackPreviousKey": "Vorheriger Titel",
+  "mediaTrackNextKey": "Nächster Titel"
 }

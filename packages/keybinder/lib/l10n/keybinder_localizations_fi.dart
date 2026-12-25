@@ -9,10 +9,10 @@ class KeybinderLocalizationsFi extends KeybinderLocalizations {
   KeybinderLocalizationsFi([String locale = 'fi']) : super(locale);
 
   @override
-  String get clickToSet => 'Napsauta asettaaksesi';
+  String get clickToSet => 'Määritä napsauttamalla';
 
   @override
-  String get pressAnyKey => 'Paina mitä tahansa näppäintä...';
+  String get pressAnyKey => 'Paina mitä tahansa näppäintä…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsFi extends KeybinderLocalizations {
   String get reset => 'Palauta';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Välilyönti';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Edellinen kappale';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Seuraava kappale';
 }

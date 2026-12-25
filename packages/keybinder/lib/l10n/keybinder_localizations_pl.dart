@@ -12,13 +12,13 @@ class KeybinderLocalizationsPl extends KeybinderLocalizations {
   String get clickToSet => 'Kliknij, aby ustawić';
 
   @override
-  String get pressAnyKey => 'Naciśnij dowolny klawisz...';
+  String get pressAnyKey => 'Naciśnij dowolny klawisz…';
 
   @override
   String get controlKey => 'Ctrl';
 
   @override
-  String get shiftKey => 'Zmiana';
+  String get shiftKey => 'Shift';
 
   @override
   String get altKey => 'Alt';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsPl extends KeybinderLocalizations {
   String get reset => 'Resetuj';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Spacja';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Poprzedni utwór';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Następny utwór';
 }

@@ -12,7 +12,7 @@ class KeybinderLocalizationsAr extends KeybinderLocalizations {
   String get clickToSet => 'انقر للتعيين';
 
   @override
-  String get pressAnyKey => 'اضغط على أي مفتاح...';
+  String get pressAnyKey => 'اضغط على أي مفتاح…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsAr extends KeybinderLocalizations {
   String get reset => 'إعادة التعيين';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'مفتاح المسافة';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'المقطع السابق';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'المقطع التالي';
 }

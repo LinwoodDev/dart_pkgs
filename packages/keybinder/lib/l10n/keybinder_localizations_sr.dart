@@ -9,10 +9,10 @@ class KeybinderLocalizationsSr extends KeybinderLocalizations {
   KeybinderLocalizationsSr([String locale = 'sr']) : super(locale);
 
   @override
-  String get clickToSet => 'Кликните за постављање';
+  String get clickToSet => 'Кликните да подесите пречицу';
 
   @override
-  String get pressAnyKey => 'Притисните било који тастер...';
+  String get pressAnyKey => 'Притисните било који тастер…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsSr extends KeybinderLocalizations {
   String get reset => 'Ресетуј';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Размакница';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Претходна нумера';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Следећа нумера';
 }

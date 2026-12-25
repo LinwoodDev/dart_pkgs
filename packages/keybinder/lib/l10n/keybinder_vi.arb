@@ -1,12 +1,12 @@
 {
   "clickToSet": "Nhấp để thiết lập",
-  "pressAnyKey": "Nhấn phím bất kỳ...",
+  "pressAnyKey": "Nhấn phím bất kỳ…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Đặt lại",
   "spaceKey": "Phím cách",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Bản nhạc trước",
+  "mediaTrackNextKey": "Bản nhạc tiếp theo"
 }

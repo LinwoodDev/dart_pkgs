@@ -1,12 +1,12 @@
 {
   "clickToSet": "Kattintson a beállításhoz",
-  "pressAnyKey": "Nyomjon meg egy gombot...",
+  "pressAnyKey": "Nyomjon meg egy tetszőleges billentyűt…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Visszaállítás",
   "spaceKey": "Szóköz",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Előző szám",
+  "mediaTrackNextKey": "Következő szám"
 }

@@ -1,12 +1,12 @@
 {
   "clickToSet": "点击设置",
-  "pressAnyKey": "按下任意键...",
+  "pressAnyKey": "请按任意键……",
   "controlKey": "Ctrl",
-  "shiftKey": "偏移",
+  "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "重置",
-  "spaceKey": "空间",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "空格键",
+  "mediaTrackPreviousKey": "上一曲",
+  "mediaTrackNextKey": "下一曲"
 }

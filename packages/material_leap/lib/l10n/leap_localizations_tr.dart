@@ -31,19 +31,19 @@ class LeapLocalizationsTr extends LeapLocalizations {
   String get close => 'Kapat';
 
   @override
-  String get exitAlwaysOnTop => 'Her Zaman Üstte\'den Çık';
+  String get exitAlwaysOnTop => '“Her zaman üstte” seçeneğini kapat';
 
   @override
-  String get alwaysOnTop => 'Her Zaman Üstte';
+  String get alwaysOnTop => 'Her zaman üstte';
 
   @override
-  String get exitFullScreen => 'Tam Ekrandan Çık';
+  String get exitFullScreen => 'Tam ekrandan çık';
 
   @override
-  String get fullScreen => 'Tam Ekran';
+  String get fullScreen => 'Tam ekran';
 
   @override
-  String get restore => 'Geri Yükle';
+  String get restore => 'Geri yükle';
 
   @override
   String get copyMessage => 'Panoya kopyalandı';
@@ -52,10 +52,10 @@ class LeapLocalizationsTr extends LeapLocalizations {
   String get reset => 'Sıfırla';
 
   @override
-  String get shouldNotEmpty => 'Bu değer boş bırakılamaz';
+  String get shouldNotEmpty => 'Bu alan boş bırakılamaz';
 
   @override
-  String get alreadyExists => 'Bu öge zaten mevcut';
+  String get alreadyExists => 'Bu ad zaten kullanılıyor';
 
   @override
   String get create => 'Oluştur';

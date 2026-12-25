@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Нажмите, чтобы задать",
-  "pressAnyKey": "Нажмите любую клавишу...",
+  "clickToSet": "Нажмите, чтобы назначить",
+  "pressAnyKey": "Нажмите любую клавишу…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
-  "reset": "Сброс",
-  "spaceKey": "Пространство",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "reset": "Сбросить",
+  "spaceKey": "Пробел",
+  "mediaTrackPreviousKey": "Предыдущий трек",
+  "mediaTrackNextKey": "Следующий трек"
 }

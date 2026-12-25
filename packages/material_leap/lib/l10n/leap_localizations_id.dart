@@ -31,31 +31,31 @@ class LeapLocalizationsId extends LeapLocalizations {
   String get close => 'Tutup';
 
   @override
-  String get exitAlwaysOnTop => 'Keluar dari Selalu di Atas';
+  String get exitAlwaysOnTop => 'Nonaktifkan mode selalu di atas';
 
   @override
-  String get alwaysOnTop => 'Selalu di Atas';
+  String get alwaysOnTop => 'Selalu di atas';
 
   @override
-  String get exitFullScreen => 'Keluar dari Layar Penuh';
+  String get exitFullScreen => 'Keluar dari layar penuh';
 
   @override
-  String get fullScreen => 'Layar Penuh';
+  String get fullScreen => 'Layar penuh';
 
   @override
-  String get restore => 'Pulihkan';
+  String get restore => 'Kembalikan ukuran semula';
 
   @override
   String get copyMessage => 'Disalin ke papan klip';
 
   @override
-  String get reset => 'Atur Ulang';
+  String get reset => 'Atur ulang';
 
   @override
-  String get shouldNotEmpty => 'Nilai ini tidak boleh kosong';
+  String get shouldNotEmpty => 'Kolom ini tidak boleh kosong';
 
   @override
-  String get alreadyExists => 'Elemen ini sudah ada';
+  String get alreadyExists => 'Nama ini sudah digunakan';
 
   @override
   String get create => 'Buat';

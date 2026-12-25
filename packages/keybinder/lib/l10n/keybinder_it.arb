@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Clicca per impostare",
-  "pressAnyKey": "Premi un tasto qualsiasi...",
+  "clickToSet": "Fai clic per impostare la scorciatoia",
+  "pressAnyKey": "Premi un tasto qualsiasi…",
   "controlKey": "Ctrl",
   "shiftKey": "Maiusc",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Reimposta",
   "spaceKey": "Spazio",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Brano precedente",
+  "mediaTrackNextKey": "Brano successivo"
 }

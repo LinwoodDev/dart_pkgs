@@ -31,7 +31,7 @@ class LeapLocalizationsRu extends LeapLocalizations {
   String get close => 'Закрыть';
 
   @override
-  String get exitAlwaysOnTop => 'Выйти всегда сверху';
+  String get exitAlwaysOnTop => 'Отключить режим «Поверх всех окон»';
 
   @override
   String get alwaysOnTop => 'Поверх всех окон';
@@ -49,23 +49,23 @@ class LeapLocalizationsRu extends LeapLocalizations {
   String get copyMessage => 'Скопировано в буфер обмена';
 
   @override
-  String get reset => 'Сброс';
+  String get reset => 'Сбросить';
 
   @override
-  String get shouldNotEmpty => 'Это значение не должно быть пустым';
+  String get shouldNotEmpty => 'Поле не может быть пустым';
 
   @override
-  String get alreadyExists => 'Этот элемент уже существует';
+  String get alreadyExists => 'Это имя уже занято';
 
   @override
   String get create => 'Создать';
 
   @override
-  String get enterName => 'Пожалуйста, введите имя';
+  String get enterName => 'Введите имя';
 
   @override
-  String get name => 'Наименование';
+  String get name => 'Имя';
 
   @override
-  String get invalidName => 'Неверное имя';
+  String get invalidName => 'Недопустимое имя';
 }

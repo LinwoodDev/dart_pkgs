@@ -1,12 +1,12 @@
 {
-  "clickToSet": "點擊設定",
-  "pressAnyKey": "按下任意鍵...",
+  "clickToSet": "按一下以設定",
+  "pressAnyKey": "請按任意鍵……",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "重設",
-  "spaceKey": "間隔",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "空白鍵",
+  "mediaTrackPreviousKey": "上一首",
+  "mediaTrackNextKey": "下一首"
 }

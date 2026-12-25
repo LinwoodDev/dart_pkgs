@@ -31,13 +31,13 @@ class LeapLocalizationsCs extends LeapLocalizations {
   String get close => 'Zavřít';
 
   @override
-  String get exitAlwaysOnTop => 'Ukončit vždy nahoře';
+  String get exitAlwaysOnTop => 'Vypnout režim „Vždy nahoře“';
 
   @override
   String get alwaysOnTop => 'Vždy nahoře';
 
   @override
-  String get exitFullScreen => 'Ukončit celou obrazovku';
+  String get exitFullScreen => 'Ukončit režim celé obrazovky';
 
   @override
   String get fullScreen => 'Celá obrazovka';
@@ -52,10 +52,10 @@ class LeapLocalizationsCs extends LeapLocalizations {
   String get reset => 'Resetovat';
 
   @override
-  String get shouldNotEmpty => 'Tato hodnota by neměla být prázdná';
+  String get shouldNotEmpty => 'Toto pole nesmí být prázdné';
 
   @override
-  String get alreadyExists => 'Tento prvek již existuje';
+  String get alreadyExists => 'Tento název se už používá';
 
   @override
   String get create => 'Vytvořit';

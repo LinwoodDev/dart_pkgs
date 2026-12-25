@@ -52,10 +52,10 @@ class LeapLocalizationsHi extends LeapLocalizations {
   String get reset => 'रीसेट करें';
 
   @override
-  String get shouldNotEmpty => 'यह मान खाली नहीं होना चाहिए';
+  String get shouldNotEmpty => 'इस फ़ील्ड को खाली नहीं छोड़ सकते';
 
   @override
-  String get alreadyExists => 'यह आइटम पहले से मौजूद है';
+  String get alreadyExists => 'यह नाम पहले से इस्तेमाल में है';
 
   @override
   String get create => 'बनाएँ';

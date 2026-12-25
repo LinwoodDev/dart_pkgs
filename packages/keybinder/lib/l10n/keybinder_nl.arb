@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Klik om in te stellen",
-  "pressAnyKey": "Druk op een toets...",
+  "clickToSet": "Klik om een sneltoets in te stellen",
+  "pressAnyKey": "Druk op een toets…",
   "controlKey": "Ctrl",
-  "shiftKey": "Verschuiving",
+  "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Resetten",
   "spaceKey": "Spatiebalk",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "mediaTrackPreviousKey": "Vorig nummer",
+  "mediaTrackNextKey": "Volgend nummer"
 }

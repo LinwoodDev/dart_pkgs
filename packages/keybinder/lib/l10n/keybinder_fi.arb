@@ -1,12 +1,12 @@
 {
-  "clickToSet": "Napsauta asettaaksesi",
-  "pressAnyKey": "Paina mitä tahansa näppäintä...",
+  "clickToSet": "Määritä napsauttamalla",
+  "pressAnyKey": "Paina mitä tahansa näppäintä…",
   "controlKey": "Ctrl",
   "shiftKey": "Vaihto",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "Palauta",
-  "spaceKey": "Tila",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "Välilyönti",
+  "mediaTrackPreviousKey": "Edellinen kappale",
+  "mediaTrackNextKey": "Seuraava kappale"
 }

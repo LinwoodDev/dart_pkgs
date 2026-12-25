@@ -12,7 +12,7 @@ class KeybinderLocalizationsKo extends KeybinderLocalizations {
   String get clickToSet => '클릭하여 설정';
 
   @override
-  String get pressAnyKey => '키를 누르세요...';
+  String get pressAnyKey => '아무 키나 누르세요…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsKo extends KeybinderLocalizations {
   String get reset => '초기화';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => '스페이스바';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => '이전 트랙';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => '다음 트랙';
 }

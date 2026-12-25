@@ -12,7 +12,7 @@ class KeybinderLocalizationsEl extends KeybinderLocalizations {
   String get clickToSet => 'Κάντε κλικ για ρύθμιση';
 
   @override
-  String get pressAnyKey => 'Πατήστε οποιοδήποτε πλήκτρο...';
+  String get pressAnyKey => 'Πατήστε οποιοδήποτε πλήκτρο…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsEl extends KeybinderLocalizations {
   String get reset => 'Επαναφορά';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Διάστημα';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Προηγούμενο κομμάτι';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Επόμενο κομμάτι';
 }

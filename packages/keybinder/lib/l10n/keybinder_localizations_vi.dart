@@ -12,7 +12,7 @@ class KeybinderLocalizationsVi extends KeybinderLocalizations {
   String get clickToSet => 'Nhấp để thiết lập';
 
   @override
-  String get pressAnyKey => 'Nhấn phím bất kỳ...';
+  String get pressAnyKey => 'Nhấn phím bất kỳ…';
 
   @override
   String get controlKey => 'Ctrl';
@@ -30,11 +30,11 @@ class KeybinderLocalizationsVi extends KeybinderLocalizations {
   String get reset => 'Đặt lại';
 
   @override
-  String get spaceKey => 'Space';
+  String get spaceKey => 'Phím cách';
 
   @override
-  String get mediaTrackPreviousKey => 'Media Previous';
+  String get mediaTrackPreviousKey => 'Bản nhạc trước';
 
   @override
-  String get mediaTrackNextKey => 'Media Next';
+  String get mediaTrackNextKey => 'Bản nhạc tiếp theo';
 }

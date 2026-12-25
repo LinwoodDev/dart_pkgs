@@ -31,7 +31,7 @@ class LeapLocalizationsSv extends LeapLocalizations {
   String get close => 'Stäng';
 
   @override
-  String get exitAlwaysOnTop => 'Avsluta alltid överst';
+  String get exitAlwaysOnTop => 'Stäng av ”Alltid överst”';
 
   @override
   String get alwaysOnTop => 'Alltid överst';
@@ -46,16 +46,16 @@ class LeapLocalizationsSv extends LeapLocalizations {
   String get restore => 'Återställ';
 
   @override
-  String get copyMessage => 'Kopierad till urklipp';
+  String get copyMessage => 'Kopierat till urklipp';
 
   @override
   String get reset => 'Återställ';
 
   @override
-  String get shouldNotEmpty => 'Detta värde får inte vara tomt';
+  String get shouldNotEmpty => 'Det här fältet får inte vara tomt';
 
   @override
-  String get alreadyExists => 'Detta element finns redan';
+  String get alreadyExists => 'Namnet används redan';
 
   @override
   String get create => 'Skapa';

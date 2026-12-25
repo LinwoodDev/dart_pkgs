@@ -22,25 +22,25 @@ class LeapLocalizationsIt extends LeapLocalizations {
   String get blue => 'Blu';
 
   @override
-  String get minimize => 'Minimizza';
+  String get minimize => 'Riduci a icona';
 
   @override
-  String get maximize => 'Massimizza';
+  String get maximize => 'Ingrandisci';
 
   @override
   String get close => 'Chiudi';
 
   @override
-  String get exitAlwaysOnTop => 'Esci Sempre In Alto';
+  String get exitAlwaysOnTop => 'Disattiva «Sempre in primo piano»';
 
   @override
-  String get alwaysOnTop => 'Sempre In Alto';
+  String get alwaysOnTop => 'Sempre in primo piano';
 
   @override
-  String get exitFullScreen => 'Esci Da Schermo Intero';
+  String get exitFullScreen => 'Esci da schermo intero';
 
   @override
-  String get fullScreen => 'Schermo Intero';
+  String get fullScreen => 'Schermo intero';
 
   @override
   String get restore => 'Ripristina';
@@ -52,10 +52,10 @@ class LeapLocalizationsIt extends LeapLocalizations {
   String get reset => 'Reimposta';
 
   @override
-  String get shouldNotEmpty => 'Questo valore non dovrebbe essere vuoto';
+  String get shouldNotEmpty => 'Questo campo non può essere vuoto';
 
   @override
-  String get alreadyExists => 'Questo elemento esiste già';
+  String get alreadyExists => 'Questo nome è già in uso';
 
   @override
   String get create => 'Crea';

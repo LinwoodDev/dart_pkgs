@@ -1,12 +1,12 @@
 {
   "clickToSet": "انقر للتعيين",
-  "pressAnyKey": "اضغط على مفاتيح لتعيينها",
+  "pressAnyKey": "اضغط على أي مفتاح…",
   "controlKey": "Ctrl",
   "shiftKey": "Shift",
   "altKey": "Alt",
   "metaKey": "Meta",
   "reset": "إعادة التعيين",
-  "spaceKey": "المساحة",
-  "mediaTrackPreviousKey": "Media Previous",
-  "mediaTrackNextKey": "Media Next"
+  "spaceKey": "مفتاح المسافة",
+  "mediaTrackPreviousKey": "المقطع السابق",
+  "mediaTrackNextKey": "المقطع التالي"
 }

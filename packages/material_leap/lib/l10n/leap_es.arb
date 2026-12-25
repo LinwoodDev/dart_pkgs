@@ -6,17 +6,17 @@
   "minimize": "Minimizar",
   "maximize": "Maximizar",
   "close": "Cerrar",
-  "exitAlwaysOnTop": "Salir siempre arriba",
+  "exitAlwaysOnTop": "Desactivar «Siempre encima»",
   "alwaysOnTop": "Siempre encima",
   "exitFullScreen": "Salir de pantalla completa",
   "fullScreen": "Pantalla completa",
   "restore": "Restaurar",
   "copyMessage": "Copiado al portapapeles",
   "reset": "Restablecer",
-  "shouldNotEmpty": "Este valor no debe estar vacío",
-  "alreadyExists": "Este elemento ya existe",
+  "shouldNotEmpty": "Este campo no puede estar vacío",
+  "alreadyExists": "Este nombre ya está en uso",
   "create": "Crear",
-  "enterName": "Por favor ingrese un nombre",
+  "enterName": "Introduce un nombre",
   "name": "Nombre",
-  "invalidName": "Nombre inválido"
+  "invalidName": "Nombre no válido"
 }

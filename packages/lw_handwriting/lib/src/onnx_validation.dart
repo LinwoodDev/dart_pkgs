@@ -1,3 +1,4 @@
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:onnx_runtime_dart/onnx_proto.dart';
@@ -56,9 +57,10 @@ const _operators = {
 /// Reject unsupported archives before installing them. This is a compatibility
 /// check, not a sandbox: intermediate tensors may depend on the input data.
 void validateOnnx(HandwritingModel config, Uint8List weights) {
-  if (config.maxWidth * config.vocabulary.length > maxScoreCount) {
-    throw _invalid;
-  }
+  final rgb = config.profile == 'ctc-line-v1' && config.channels == 3;
+  final maxSteps = maxScoreCount ~/ config.vocabulary.length;
+  final minWidth = max(config.minWidth, config.widthMultiple);
+  if ((rgb ? minWidth : config.maxWidth) > maxSteps) throw _invalid;
   final ModelProto model;
   try {
     model = ModelProto.fromBuffer(weights);
@@ -83,9 +85,9 @@ void validateOnnx(HandwritingModel config, Uint8List weights) {
     'ctc-strokes-v1' => [null, 1, 3],
     'ctc-line-v1' => [
       1,
-      1,
+      config.channels,
       config.height,
-      config.widthMultiple == config.maxWidth ? config.maxWidth : null,
+      minWidth == config.maxWidth ? config.maxWidth : null,
     ],
     _ => throw _invalid,
   };
@@ -97,14 +99,33 @@ void validateOnnx(HandwritingModel config, Uint8List weights) {
   if (input.elemType != 1 ||
       output.elemType != 1 ||
       (scores.length != 2 && scores.length != 3) ||
-      (scores.last.hasDimValue() &&
-          scores.last.dimValue != config.vocabulary.length)) {
+      (scores.last.hasDimValue()
+          ? scores.last.dimValue != config.vocabulary.length
+          : rgb)) {
+    throw _invalid;
+  }
+
+  // Wide RGB recognizers can downsample the input before CTC. Require
+  // [batch, 3, height, width] → [batch, time, classes] with dynamic width
+  // and time. Only the workers can check the actual score count, after
+  // inference and before transferring the scores to the UI.
+  if (config.maxWidth > maxSteps &&
+      (!dims[1].hasDimValue() ||
+          !dims[2].hasDimValue() ||
+          dims[3].hasDimValue() ||
+          scores.length != 3 ||
+          (scores.first.hasDimValue() && scores.first.dimValue != 1) ||
+          scores[1].hasDimValue())) {
     throw _invalid;
   }
 
   for (final dim in scores.take(scores.length - 1)) {
     if (!dim.hasDimValue()) continue;
-    if (dim.dimValue <= 0 || dim.dimValue > config.maxWidth) throw _invalid;
+    if (dim.dimValue <= 0 ||
+        dim.dimValue > config.maxWidth ||
+        dim.dimValue > maxSteps) {
+      throw _invalid;
+    }
   }
   if (scores.length == 3 &&
       scores[0].hasDimValue() &&
@@ -146,7 +167,8 @@ void validateOnnx(HandwritingModel config, Uint8List weights) {
     }
     for (final node in graph.node) {
       if ((node.domain.isNotEmpty && node.domain != 'ai.onnx') ||
-          !_operators.contains(node.opType)) {
+          (!_operators.contains(node.opType) &&
+              (!rgb || !_rgbOperator(node, constants)))) {
         throw _invalid;
       }
       // Only tensor constants have undergone the storage and shape checks.
@@ -202,6 +224,18 @@ void validateOnnx(HandwritingModel config, Uint8List weights) {
   }
 
   checkGraph(graph, 0, const {});
+}
+
+// RGB recognizers use scalar powers in normalization layers. Do not allow
+// broadcasting a second arbitrary tensor through this extra operator.
+bool _rgbOperator(NodeProto node, Map<String, TensorProto> constants) {
+  if (node.attribute.isNotEmpty || node.output.length != 1) return false;
+  return switch (node.opType) {
+    'GlobalAveragePool' || 'Sqrt' => node.input.length == 1,
+    'Pow' =>
+      node.input.length == 2 && constants[node.input[1]]?.dims.isEmpty == true,
+    _ => false,
+  };
 }
 
 // A small INT64 vector can request a large allocation regardless of the

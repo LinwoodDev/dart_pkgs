@@ -13,6 +13,14 @@ method for the chosen profile.
   `Point<double>` in drawing order. The model receives normalized pen movements.
 * For `ctc-line-v1`, rasterize the line into grayscale pixels with the requested
   height, maximum width and width alignment. Use dark ink on a light background.
+  Set `channels: 3` for RGB models. The runtime copies normalized pixels into
+  three identical planes. Set `minWidth` to pad shorter lines with zeros after
+  normalization. Grayscale models default to one plane and no extra padding.
+
+Use `outputOrder: HandwritingOutputOrder.visual` for models trained to emit
+characters from left to right across the image. The decoder estimates logical
+order for bidirectional text before NFC normalization. Mixed scripts and
+punctuation can be ambiguous. The default `logical` preserves token order.
 
 ```dart
 import 'dart:typed_data';

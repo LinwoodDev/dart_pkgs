@@ -3,8 +3,13 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'handwriting_model.freezed.dart';
 part 'handwriting_model.g.dart';
 
+/// Whether CTC tokens follow reading order or left-to-right image positions.
+enum HandwritingOutputOrder { logical, visual }
+
 /// A single-line recognizer. The image profile uses grayscale pixels,
 /// optionally inverted before normalization with (pixel / 255 - mean) / std.
+/// Short lines are zero-padded to [minWidth] after normalization and copied
+/// into [channels] planes for a grayscale or RGB input.
 /// The stroke profile samples [pointsPerUnit] points per unit of line height,
 /// up to [maxWidth] points per input sequence.
 /// The vocabulary lists all CTC output classes, including the blank.
@@ -18,6 +23,9 @@ class const HandwritingModel({
   final String task = 'handwriting',
   final String format = 'onnx',
   final String profile = 'ctc-line-v1',
+  final HandwritingOutputOrder outputOrder = HandwritingOutputOrder.logical,
+  final int channels = 1,
+  final int minWidth = 1,
   final int pointsPerUnit = 20,
   final int widthMultiple = 1,
   final int blankIndex = 0,
@@ -31,9 +39,15 @@ class const HandwritingModel({
     if (json['profile'] is! String ||
         json['height'] is! int ||
         json['maxWidth'] is! int ||
+        (json['minWidth'] ?? 1) is! int ||
+        (json['channels'] ?? 1) is! int ||
         (json['pointsPerUnit'] ?? 20) is! int ||
         (json['widthMultiple'] ?? 1) is! int ||
-        (json['blankIndex'] ?? 0) is! int) {
+        (json['blankIndex'] ?? 0) is! int ||
+        (json.containsKey('outputOrder') &&
+            !HandwritingOutputOrder.values.any(
+              (v) => v.name == json['outputOrder'],
+            ))) {
       throw const FormatException('Unsupported handwriting model manifest');
     }
     final model = _$HandwritingModelFromJson(json);
@@ -46,15 +60,22 @@ class const HandwritingModel({
     if (task != 'handwriting' ||
         format.trim().isEmpty ||
         (profile != 'ctc-line-v1' && profile != 'ctc-strokes-v1') ||
-        (profile == 'ctc-strokes-v1' && (height != 1 || widthMultiple != 1)) ||
+        (profile == 'ctc-strokes-v1' &&
+            (height != 1 ||
+                widthMultiple != 1 ||
+                minWidth != 1 ||
+                channels != 1)) ||
+        (channels != 1 && channels != 3) ||
         pointsPerUnit < 1 ||
         pointsPerUnit > 256 ||
         height < 1 ||
         height > 512 ||
-        maxWidth < 1 ||
+        minWidth < 1 ||
+        minWidth > maxWidth ||
         maxWidth > 8192 ||
-        height * maxWidth > 1024 * 1024 ||
+        height * maxWidth * channels > 1024 * 1024 ||
         widthMultiple < 1 ||
+        (minWidth != 1 && minWidth % widthMultiple != 0) ||
         maxWidth % widthMultiple != 0 ||
         !mean.isFinite ||
         !std.isFinite ||

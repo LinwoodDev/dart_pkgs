@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'handwriting_model.dart';
 import 'runtime.dart';
+import 'visual_order.dart';
 
 part 'recognition_slot.dart';
 
@@ -23,12 +24,25 @@ abstract interface class RecognitionLine {
   });
 }
 
-/// Convert grayscale bytes to the model's normalized NCHW input.
+/// Convert grayscale bytes to NCHW, with zero padding after normalization.
 Float32List normalizeInk(Uint8List pixels, HandwritingModel model) {
-  final input = Float32List(pixels.length);
+  final channels = model.channels;
+  final width = pixels.length ~/ model.height;
+  if (width < 1 ||
+      width > model.maxWidth ||
+      pixels.length != width * model.height) {
+    throw const FormatException('Unexpected raster dimensions');
+  }
+  final stride = width < model.minWidth ? model.minWidth : width;
+  final plane = stride * model.height;
+  final input = Float32List(plane * channels);
   for (var i = 0; i < pixels.length; i++) {
     final pixel = model.invert ? 255 - pixels[i] : pixels[i];
-    input[i] = (pixel / 255 - model.mean) / model.std;
+    final offset = width == stride ? i : (i ~/ width) * stride + i % width;
+    input[offset] = (pixel / 255 - model.mean) / model.std;
+  }
+  for (var channel = 1; channel < channels; channel++) {
+    input.setRange(channel * plane, (channel + 1) * plane, input);
   }
   return input;
 }
@@ -65,7 +79,10 @@ String decodeHandwritingLine(
     }
     previous = best;
   }
-  return text.toString().trim();
+  final raw = text.toString().trim();
+  return model.outputOrder == HandwritingOutputOrder.visual
+      ? reorderVisual(raw)
+      : raw;
 }
 
 const _timeLimit = Duration(minutes: 1);
@@ -193,8 +210,12 @@ Future<String> _recognizeLines(
               widthMultiple: config.widthMultiple,
             )
             .timeout(remaining());
+        if (image.pixels.length != config.height * image.width) {
+          throw const FormatException('Unexpected raster dimensions');
+        }
         input = normalizeInk(image.pixels, config);
-        shape = [1, 1, config.height, image.width];
+        final width = input.length ~/ (config.channels * config.height);
+        shape = [1, config.channels, config.height, width];
       default:
         throw const FormatException('Unsupported handwriting profile');
     }

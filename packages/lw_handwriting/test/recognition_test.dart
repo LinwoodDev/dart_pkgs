@@ -67,21 +67,122 @@ void main() {
     );
   });
 
-  test('fixed input width requires matching fixed raster preprocessing', () {
+  test(
+    'visual CTC output keeps numbers and embedded LTR text in reading order',
+    () {
+      String decode(String token, {bool visual = true}) {
+        final model = HandwritingModel.fromJson({
+          'profile': 'ctc-line-v1',
+          'height': 48,
+          'maxWidth': 320,
+          'vocabulary': ['', token],
+          if (visual) 'outputOrder': 'visual',
+        });
+        return decodeHandwritingLine((
+          data: Float32List.fromList([0, 1]),
+          shape: [1, 1, 2],
+        ), model);
+      }
+
+      expect(decode('مرحبا 12', visual: false), 'مرحبا 12');
+      expect(decode('123 ًابحرم'), 'مرحباً 123');
+      expect(decode('١٢ ابحرم'), 'مرحبا ١٢');
+      expect(decode('(v2) םולש'), 'שלום (v2)');
+      expect(decode('abc םולש xyz'), 'abc שלום xyz');
+      expect(decode('👋 ابحرم'), 'مرحبا 👋');
+      expect(decode('Cafe\u0301'), 'Café');
+    },
+  );
+
+  test('RGB input pads each normalized row and preserves wide images', () {
+    const model = HandwritingModel(
+      channels: 3,
+      minWidth: 320,
+      height: 48,
+      maxWidth: 3200,
+      vocabulary: ['', 'x'],
+    );
+    for (final width in [2, 321]) {
+      final pixels = Uint8List(width * 48)..[width] = 255;
+      final input = normalizeInk(pixels, model);
+      final stride = width < 320 ? 320 : width;
+      expect(input, hasLength(stride * 48 * 3));
+      for (var c = 0; c < 3; c++) {
+        final start = c * stride * 48;
+        expect(input[start], -1);
+        expect(input[start + stride - 1], width == 2 ? 0 : -1);
+        expect(input[start + stride], 1);
+      }
+    }
+  });
+
+  test('fixed ONNX dimensions must match the raster profile', () {
     final model = ModelProto.fromBuffer(flattenModel());
     final dims = model.graph.input.single.type.tensorType.shape.dim;
     dims.last.dimValue = dims[2].dimValue;
     final weights = model.writeToBuffer();
     final fixed = config.copyWith(maxWidth: 2, widthMultiple: 2);
     validateModelPayload(fixed, weights);
+    for (final mismatch in [
+      fixed.copyWith(height: 8),
+      fixed.copyWith(widthMultiple: 1),
+      config.copyWith(widthMultiple: 12),
+    ]) {
+      expect(
+        () => validateModelPayload(mismatch, weights),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('wide RGB lines require dynamic time and a fixed class count', () {
+    final wide = HandwritingModel(
+      channels: 3,
+      height: 48,
+      minWidth: 320,
+      maxWidth: 3200,
+      vocabulary: List.filled(3000, 'a'),
+    );
+    final model = ModelProto.fromBuffer(flattenModel());
+    final graph = model.graph;
+    final dims = graph.input.single.type.tensorType.shape.dim;
+    final scores = graph.output.single.type.tensorType.shape.dim;
+    final one = dims.first.dimValue;
+    dims[2].dimValue = one * wide.height;
+    scores.first.dimValue = one;
+    scores[1].dimParam = 'time';
+    scores.add(
+      TensorShapeProto_Dimension(dimValue: one * wide.vocabulary.length),
+    );
+    void validate() => validateModelPayload(wide, model.writeToBuffer());
+    expect(validate, throwsFormatException);
+    dims[1].dimValue = one * 3;
+    validate();
     expect(
-      () => validateModelPayload(fixed.copyWith(widthMultiple: 1), weights),
+      () => validateModelPayload(
+        wide.copyWith(minWidth: 3000),
+        model.writeToBuffer(),
+      ),
       throwsFormatException,
     );
-    expect(
-      () => validateModelPayload(config.copyWith(widthMultiple: 12), weights),
-      throwsFormatException,
+
+    graph.node.single.input[0] = 'squared';
+    graph.node.insert(
+      0,
+      NodeProto(opType: 'Pow', input: ['x', 'power'], output: ['squared']),
     );
+    graph.initializer.add(
+      TensorProto(name: 'power', dataType: 1, floatData: [2]),
+    );
+    validate();
+    graph.initializer.single.dims.add(one);
+    expect(validate, throwsFormatException);
+    graph.initializer.single.dims.clear();
+    scores[1].dimValue = one * 32;
+    expect(validate, throwsFormatException);
+    scores[1].dimParam = 'time';
+    scores.last.dimParam = 'classes';
+    expect(validate, throwsFormatException);
   });
 
   test('bounds allocation shapes in raw and inline ONNX constants', () {

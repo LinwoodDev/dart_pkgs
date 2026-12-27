@@ -1,5 +1,5 @@
 name: lw_handwriting
-description: Offline CTC handwriting recognition from pen trajectories and grayscale text lines on Dart and the web.
+description: Offline CTC handwriting recognition from pen trajectories and text line images on Dart and the web.
 version: 0.1.0
 repository: https://github.com/LinwoodDev/dart_pkgs
 resolution: workspace
@@ -8,9 +8,11 @@ environment:
   sdk: ^3.13.0
 
 dependencies:
+  bidi: ^3.0.1
   freezed_annotation: ^3.1.0
   json_annotation: ^4.12.0
   onnx_runtime_dart: ^0.10.7
+  unorm_dart: ^0.3.4
   web: ^1.1.1
 
 dev_dependencies:

@@ -14,8 +14,9 @@ void main() {
     languages: ['de', 'zh'],
     license: 'Apache-2.0',
   );
-  test('stroke profile preserves sample density and limits sequence size', () {
+  test('stroke profile preserves format and sampling settings', () {
     const strokes = HandwritingModel(
+      format: 'other',
       profile: 'ctc-strokes-v1',
       height: 1,
       maxWidth: 8192,
@@ -25,6 +26,7 @@ void main() {
     expect(HandwritingModel.fromJson(strokes.toJson()), strokes);
     for (final change in [
       {'height': 2},
+      {'channels': 3},
       {'maxWidth': 8193},
       {'widthMultiple': 2},
       {'pointsPerUnit': 0},
@@ -41,6 +43,10 @@ void main() {
   test('rejects malformed, oversized and incompatible manifests', () {
     for (final change in [
       {'profile': 'unknown'},
+      {'outputOrder': 'unknown'},
+      {'channels': 2},
+      {'minWidth': 4096},
+      {'minWidth': 3.5},
       {'task': 'other'},
       {'format': ' '},
       {'height': -1},

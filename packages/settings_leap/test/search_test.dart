@@ -242,6 +242,54 @@ void main() {
     );
   });
 
+  testWidgets('desktop search keeps focus while the results change', (
+    tester,
+  ) async {
+    const tree = SettingsLeapTree<Object?>({
+      'profile': SettingsLeapPage(displayName: _profile),
+      'appearance': SettingsLeapPage(displayName: _appearance),
+    });
+    String? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SettingsLeapView<Object?>(
+            tree: tree,
+            state: null,
+            compactWidth: 600,
+            onSelected: (id) => selected = id,
+          ),
+        ),
+      ),
+    );
+
+    final search = find.descendant(
+      of: find.byType(SearchBar),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(search, 'a');
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(search).focusNode.hasFocus, isTrue);
+
+    // Keep using the current input connection without refocusing the field.
+    for (final query in ['az', '', 'appear']) {
+      tester.testTextInput.enterText(query);
+      await tester.pumpAndSettle();
+      final field = tester.widget<EditableText>(search);
+      expect(field.controller.text, query);
+      expect(field.focusNode.hasFocus, isTrue);
+    }
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationDrawer),
+        matching: find.byType(ListTile),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(selected, 'appearance');
+    expect(tester.widget<EditableText>(search).controller.text, isEmpty);
+  });
+
   testWidgets('desktop search results are scrollable', (tester) async {
     final tree = SettingsLeapTree<Object?>({
       'profile': SettingsLeapPage(
@@ -280,19 +328,24 @@ void main() {
     await tester.enterText(find.byType(SearchBar), 'Theme');
     await tester.pump();
 
-    final resultsList = find.descendant(
-      of: find.byWidgetPredicate(
-        (widget) => widget is SettingsLeapSearchResults<Object?>,
-      ),
-      matching: find.byType(Scrollable),
+    final drawerList = find.descendant(
+      of: find.byType(NavigationDrawer),
+      matching: find.byType(ListView),
+    );
+    final lastResult = find.descendant(
+      of: drawerList,
+      matching: find.text('Theme 99'),
     );
     await tester.scrollUntilVisible(
-      find.text('Theme 99'),
+      lastResult,
       300,
-      scrollable: resultsList,
+      scrollable: find.descendant(
+        of: drawerList,
+        matching: find.byType(Scrollable),
+      ),
     );
 
-    expect(find.text('Theme 99'), findsOneWidget);
+    expect(lastResult.hitTestable(), findsOneWidget);
   });
 
   testWidgets('uses the page opener with search focus targets', (tester) async {

@@ -347,23 +347,23 @@ class _SettingsLeapViewState<S> extends State<SettingsLeapView<S>> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (query.trim().isEmpty)
-          NavigationDrawer(
-            selectedIndex: selectedRootIndex < 0 ? null : selectedRootIndex,
-            onDestinationSelected: (index) => _select(rootEntries[index].key),
-            header: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildDrawerHeader(context, closeButton),
-                SettingsLeapSearchField(
-                  controller: _searchController,
-                  hintText: widget.searchHint(context),
-                  margin: widget.searchFieldMargin,
-                  onChanged: (_) => setState(() {}),
-                ),
-              ],
-            ),
+        NavigationDrawer(
+          selectedIndex: selectedRootIndex < 0 ? null : selectedRootIndex,
+          onDestinationSelected: (index) => _select(rootEntries[index].key),
+          header: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
+              _buildDrawerHeader(context, closeButton),
+              SettingsLeapSearchField(
+                controller: _searchController,
+                hintText: widget.searchHint(context),
+                margin: widget.searchFieldMargin,
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+          ),
+          children: [
+            if (query.trim().isEmpty)
               for (final entry in rootEntries)
                 NavigationDrawerDestination(
                   icon: entry.value.icon == null
@@ -373,36 +373,20 @@ class _SettingsLeapViewState<S> extends State<SettingsLeapView<S>> {
                       ? const SizedBox.shrink()
                       : Icon(entry.value.icon),
                   label: Text(entry.value.getDisplayName(context)),
+                )
+            else if (results.isEmpty)
+              emptySearch
+            else
+              for (final result in results)
+                _SearchResultTile<S>(
+                  result: result,
+                  onTap: (result) {
+                    _searchController.clear();
+                    _select(result.pageId, focusedId: result.focusId);
+                  },
                 ),
-            ],
-          )
-        else
-          Drawer(
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                children: [
-                  _buildDrawerHeader(context, closeButton),
-                  SettingsLeapSearchField(
-                    controller: _searchController,
-                    hintText: widget.searchHint(context),
-                    margin: widget.searchFieldMargin,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  Expanded(
-                    child: SettingsLeapSearchResults<S>(
-                      results: results,
-                      empty: emptySearch,
-                      onTap: (result) {
-                        _searchController.clear();
-                        _select(result.pageId, focusedId: result.focusId);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          ],
+        ),
         Expanded(
           child: selectedPage == null
               ? const SizedBox.shrink()
@@ -895,17 +879,25 @@ class SettingsLeapSearchResults<S> extends StatelessWidget {
       shrinkWrap: shrinkWrap,
       padding: padding,
       itemCount: results.length,
-      itemBuilder: (context, index) {
-        final result = results[index];
-        return ListTile(
-          leading: result.node.icon == null ? null : Icon(result.node.icon),
-          title: Text(result.node.getDisplayName(context)),
-          subtitle: Text(result.breadcrumb(context)),
-          onTap: onTap == null ? null : () => onTap!(result),
-        );
-      },
+      itemBuilder: (context, index) =>
+          _SearchResultTile<S>(result: results[index], onTap: onTap),
     );
   }
+}
+
+class _SearchResultTile<S> extends StatelessWidget {
+  const _SearchResultTile({required this.result, required this.onTap});
+
+  final SettingsLeapSearchResult<S> result;
+  final ValueChanged<SettingsLeapSearchResult<S>>? onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: result.node.icon == null ? null : Icon(result.node.icon),
+    title: Text(result.node.getDisplayName(context)),
+    subtitle: Text(result.breadcrumb(context)),
+    onTap: onTap == null ? null : () => onTap!(result),
+  );
 }
 
 String defaultSettingsLeapTitle(BuildContext context) => 'Settings';

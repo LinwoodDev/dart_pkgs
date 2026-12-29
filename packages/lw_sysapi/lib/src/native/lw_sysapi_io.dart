@@ -35,9 +35,11 @@ class AndroidClipboardManager implements ClipboardManager {
 
   @override
   Future<ClipboardContent?> getContent({Iterable<String>? types}) async {
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
     final result = await _platform.invokeMapMethod<String, Object?>(
       'readClipboard',
-      {'types': types?.toList()},
+      {'types': types.toList()},
     );
     if (result == null) return null;
     final type = result['type'];
@@ -47,12 +49,20 @@ class AndroidClipboardManager implements ClipboardManager {
   }
 
   @override
-  Future<bool> setContent(ClipboardContent content) async {
-    final result = await _platform.invokeMethod<bool>('writeClipboard', {
-      'type': content.type,
-      'data': content.data,
-    });
-    return result ?? false;
+  Future<ClipboardWriteResult> setContent(
+    Iterable<ClipboardContent> contents,
+  ) async {
+    final rawResult = await _platform.invokeListMethod<String>(
+      'writeClipboard',
+      {
+        'contents': [
+          for (final c in contents) {'type': c.type, 'data': c.data},
+        ],
+      },
+    );
+    return rawResult != null
+        ? (writtenTypes: rawResult.toSet())
+        : (writtenTypes: <String>{});
   }
 }
 
@@ -69,9 +79,11 @@ class AppleClipboardManager implements ClipboardManager {
 
   @override
   Future<ClipboardContent?> getContent({Iterable<String>? types}) async {
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
     final result = await _platform.invokeMapMethod<String, Object?>(
       'readClipboard',
-      {'types': types?.toList()},
+      {'types': types.toList()},
     );
     if (result == null) return null;
     final type = result['type'];
@@ -81,11 +93,15 @@ class AppleClipboardManager implements ClipboardManager {
   }
 
   @override
-  Future<bool> setContent(ClipboardContent content) async {
-    final result = await _platform.invokeMethod<bool>('writeClipboard', {
-      'type': content.type,
-      'data': content.data,
+  Future<ClipboardWriteResult> setContent(
+    Iterable<ClipboardContent> contents,
+  ) async {
+    final resultBool = await _platform.invokeMethod<bool>('writeClipboard', {
+      'type': contents.first.type,
+      'data': contents.first.data,
     });
-    return result ?? false;
+    return resultBool == true
+        ? (writtenTypes: {contents.first.type})
+        : (writtenTypes: <String>{});
   }
 }

@@ -93,8 +93,8 @@ Stream<SystemDropEvent> createDropEvents() {
 
 /// Listens for user-initiated browser paste and returns a function that detaches
 /// the listener. Native platforms leave clipboard handling to their callers.
-/// Files take priority over string representations. [types] orders the string
-/// representations to try. Editable DOM targets retain their normal paste.
+/// [types] orders the string and file representations to try. If any file has the highest order all files are used.
+/// Editable DOM targets retain their normal paste.
 void Function() listenForBrowserPaste({
   required Iterable<String> types,
   required bool Function() canPaste,
@@ -122,41 +122,71 @@ Future<List<SystemDropItem>> _readContents(
   Iterable<String> types, {
   required bool trusted,
 }) async {
-  if (transfer.files.length > 0) return _readFiles(transfer.files);
+  final typedItems = <Set<String>, List<SystemDropItem>>{};
   final plainText = transfer.getData(ClipboardMimeTypes.text);
+  var requestCustomType = false;
+  var containsCustomType = false;
   for (final type in types) {
+    final isCustomType = isCustomClipboardType(type);
+    requestCustomType |= isCustomType;
     final value = transfer.getData(type);
     if (value.isNotEmpty) {
-      return [
+      typedItems[{type}] = [
         SystemDropItem(contents: [(type: type, data: utf8.encode(value))]),
       ];
+      containsCustomType |= isCustomType;
+      continue;
     }
     final prefix = clipboardTextFallbackPrefix(type);
     if (prefix != null) {
       final data = decodeClipboardTextFallback(plainText, prefix);
       if (data != null) {
-        return [
+        typedItems[{type}] = [
           SystemDropItem(contents: [(type: type, data: data)]),
+        ];
+        containsCustomType |= isCustomType;
+        continue;
+      }
+    }
+  }
+
+  final fileItems = await _readFiles(transfer.files);
+  if (fileItems.isNotEmpty) {
+    final fileTypes = fileItems
+        .map((item) => item.contents.single.type)
+        .toSet();
+    typedItems[fileTypes] = fileItems;
+    containsCustomType |= fileTypes.any((type) => isCustomClipboardType(type));
+  }
+
+  if (trusted && requestCustomType && !containsCustomType) {
+    // Some browsers expose typed ClipboardItems only via the async clipboard API.
+    final customTypes = types.where(
+      (type) =>
+          isCustomClipboardType(type) &&
+          !typedItems.keys.any((set) => set.contains(type)) &&
+          supportsClipboardItemType('web $type'),
+    );
+
+    if (customTypes.isNotEmpty) {
+      final content = await WebClipboardManager().getContent(
+        types: customTypes,
+      );
+      if (content != null) {
+        typedItems[{content.type}] = [
+          SystemDropItem(contents: [content]),
         ];
       }
     }
   }
-  if (!trusted) return [];
-  // Some browsers expose typed ClipboardItems only via the async clipboard API.
-  final customTypes = types
-      .where(
-        (type) =>
-            isCustomClipboardType(type) &&
-            supportsClipboardItemType('web $type'),
-      )
-      .toList();
-  if (customTypes.isEmpty) return [];
-  final content = await WebClipboardManager().getContent(types: customTypes);
-  return content == null
-      ? []
-      : [
-          SystemDropItem(contents: [content]),
-        ];
+
+  for (final type in types) {
+    for (final item in typedItems.entries) {
+      if (item.key.contains(type)) return item.value;
+    }
+  }
+  // If no types matched return the possibly empty unmatched file list
+  return fileItems;
 }
 
 Future<List<SystemDropItem>> _readFiles(web.FileList files) async {

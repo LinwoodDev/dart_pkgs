@@ -18,6 +18,8 @@ abstract class SysAPIPlatform {
 
 typedef ClipboardContent = ({String type, Uint8List data});
 
+typedef ClipboardWriteResult = ({Set<String> writtenTypes});
+
 abstract final class ClipboardMimeTypes {
   static const text = 'text/plain';
   static const html = 'text/html';
@@ -76,8 +78,26 @@ abstract final class ClipboardMimeTypes {
 }
 
 abstract class ClipboardManager {
+  /// [types] declares which formats are recognizable by the consumer. It should be sorted in descending order of preference.
+  ///
+  /// If [null] is provided a list of defaultTypes will be used.
   FutureOr<ClipboardContent?> getContent({Iterable<String>? types});
-  FutureOr<bool> setContent(ClipboardContent content);
+
+  /// Replaces the clipboard contents with [contents].
+  /// Multiple entries allow the consumer to pick its preferred format.
+  ///
+  /// Generally the order does not matter ***with a few exceptions***:
+  ///
+  /// Web: Formats with MIME-Types [text/plain] or [application/x-] will only be set if they're the first one in iteration order.
+  /// The other ones will silently get dropped.
+  ///
+  /// iOS and macOS: Only the first format will get set. NO SUPPORT for multiple formats.
+  ///
+  /// Android: If an image should be shown as a preview, then that format has to be the first.
+  /// [application/x-] MIME-Types will not be advertised in the [ClipDescription] but are still available via the [ClipboardProvider].
+  FutureOr<ClipboardWriteResult> setContent(
+    Iterable<ClipboardContent> contents,
+  );
 }
 
 class SysAPIBase implements SysAPIPlatform {
@@ -94,20 +114,29 @@ class SysAPIBase implements SysAPIPlatform {
 }
 
 class InternalClipboardManager implements ClipboardManager {
-  ClipboardContent? _content;
+  final List<ClipboardContent> _contents = [];
 
   @override
   ClipboardContent? getContent({Iterable<String>? types}) {
-    final content = _content;
-    if (content == null) return null;
-    if (types != null && !types.contains(content.type)) return null;
-    return content;
+    types ??= ClipboardMimeTypes.defaultTypes;
+    if (types.isEmpty) return null;
+    for (final type in types) {
+      for (final content in _contents) {
+        if (content.type == type) return content;
+      }
+    }
+    return null;
   }
 
   @override
-  bool setContent(ClipboardContent content) {
-    _content = content;
-    return true;
+  ClipboardWriteResult setContent(Iterable<ClipboardContent> contents) {
+    _contents.clear();
+    final writtenTypes = <String>{};
+    for (final content in contents) {
+      _contents.add(content);
+      writtenTypes.add(content.type);
+    }
+    return (writtenTypes: writtenTypes);
   }
 }
 
@@ -116,7 +145,8 @@ class UnsupportedClipboardManager implements ClipboardManager {
   ClipboardContent? getContent({Iterable<String>? types}) => null;
 
   @override
-  bool setContent(ClipboardContent content) => false;
+  ClipboardWriteResult setContent(Iterable<ClipboardContent> contents) =>
+      (writtenTypes: {});
 }
 
 SysAPIPlatform _instance = createInstance();

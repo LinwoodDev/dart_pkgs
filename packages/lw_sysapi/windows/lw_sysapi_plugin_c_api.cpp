@@ -58,8 +58,8 @@ class LwSysapiPlugin : public flutter::Plugin {
       drop_target_->Detach();
       drop_target_->Release();
     }
-    drop_channel_->SetMethodCallHandler(nullptr);
-    channel_->SetMethodCallHandler(nullptr);
+    // Flutter has already disconnected the messenger at engine shutdown.
+    // The registrar releases both channel handlers with the plugin.
   }
 
  private:

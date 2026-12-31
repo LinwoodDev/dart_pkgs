@@ -34,6 +34,26 @@ mixin GeneralDirectoryFileSystem<T> on GeneralFileSystem {
     bool readData = true,
   });
 
+  /// List the directory itself and its descendants without loading file data.
+  ///
+  /// Unlike the progressive browser listing, this propagates read errors and
+  /// fails if a listed subdirectory disappears. An unused root may be absent.
+  Stream<FileSystemEntity<T>> walk([String path = '']) async* {
+    final directory = await readAsset(path, readData: false);
+    if (directory == null && path.isEmpty) return;
+    if (directory is! FileSystemDirectory<T>) {
+      throw StateError('Cannot read directory $path');
+    }
+    yield directory;
+    for (final entity in directory.assets) {
+      if (entity is FileSystemDirectory<T>) {
+        yield* walk(entity.path);
+      } else {
+        yield entity;
+      }
+    }
+  }
+
   Stream<FileSystemEntity<T>?> fetchAsset(
     String path, {
     int listLevel = oneListLevel,

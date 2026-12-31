@@ -120,12 +120,12 @@ class MockFileSystem extends DirectoryFileSystem {
       );
     }
 
-    final prefix = path.isEmpty ? '' : '$path/';
+    final prefix = path.endsWith('/') ? path : '$path/';
     final children = _files.keys
         .where((k) => k.startsWith(prefix) && k != path)
         .toList();
 
-    if (children.isEmpty && path.isNotEmpty) {
+    if (children.isEmpty && path != '/') {
       return null;
     }
 

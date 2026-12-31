@@ -1119,19 +1119,26 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
       );
     }
 
-    final result = await _resolveConflict(
-      path,
-      resolution,
-      remoteModified: conflict.remoteModified,
-    );
-
-    _progressController.add(
-      _progressController.value.copyWith(
-        pendingConflicts: _pendingConflicts.length,
-      ),
-    );
-
-    return result;
+    SyncResult? result;
+    try {
+      result = await _resolveConflict(
+        path,
+        resolution,
+        remoteModified: conflict.remoteModified,
+      );
+      return result;
+    } finally {
+      // The path is reserved during the transfer. Keep it retryable if
+      // the transfer fails, without replacing a newer conflict.
+      if (result?.success != true || resolution == ConflictResolution.skip) {
+        _pendingConflicts.putIfAbsent(path, () => conflict);
+      }
+      _progressController.add(
+        _progressController.value.copyWith(
+          pendingConflicts: _pendingConflicts.length,
+        ),
+      );
+    }
   }
 
   /// Resolve all pending conflicts with the specified resolution

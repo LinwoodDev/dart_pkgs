@@ -134,6 +134,38 @@ void main() {
       expect(fileSystem.currentProgress.isRunning, false);
     });
 
+    test(
+      'skipped and failed conflicts remain retryable without another sync',
+      () async {
+        const path = '/projects/archive/2026/notes.bfly';
+        fileSystem.remoteModified = DateTime(2026, 4, 28, 12);
+        await fileSystem.cacheContent(
+          path,
+          Uint8List(1),
+          modified: DateTime(2026, 4, 28, 13),
+        );
+        await fileSystem.fullSync(paths: [path]);
+        expect(fileSystem.hasConflicts, isTrue);
+        await fileSystem.resolveConflict(path, ConflictResolution.skip);
+        fileSystem.uploadErrorPaths.add(path);
+        await expectLater(
+          fileSystem.resolveConflict(path, ConflictResolution.keepLocal),
+          throwsStateError,
+        );
+        expect(fileSystem.currentProgress.pendingConflicts, 1);
+        fileSystem.uploadErrorPaths.clear();
+        expect(
+          (await fileSystem.resolveConflict(
+            path,
+            ConflictResolution.keepLocal,
+          )).success,
+          isTrue,
+        );
+        expect(fileSystem.currentProgress.pendingConflicts, 0);
+        expect(fileSystem.hasConflicts, isFalse);
+      },
+    );
+
     test('uses cached directories immediately after going offline', () async {
       await fileSystem.cacheContent(
         'projects/cached.bfly',
@@ -261,6 +293,7 @@ class _FakeRemoteFileSystem extends RemoteFileSystem {
   NetworkException? fetchError;
   int fetchCount = 0;
   int metadataReadCount = 0;
+  DateTime remoteModified = DateTime(2026, 4, 28);
   final uploadErrorPaths = <String>{};
   Future<void> Function(String path)? beforeSyncFile;
 
@@ -339,7 +372,7 @@ class _FakeRemoteFileSystem extends RemoteFileSystem {
   @override
   Future<DateTime?> getRemoteFileModified(String path) async {
     metadataReadCount++;
-    return DateTime(2026, 4, 28);
+    return remoteModified;
   }
 
   @override

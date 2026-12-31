@@ -63,6 +63,21 @@ void main() {
       expect((asset as FileSystemFile<Uint8List>).data, content);
     });
 
+    test(
+      'walk visits the root and nested entries without reading file bytes',
+      () async {
+        fileSystem.addFile('a/b.txt', Uint8List(1));
+        final entries = await fileSystem.walk().toList();
+        expect(entries.map((e) => e.path), ['/', '/a', '/a/b.txt']);
+        expect((entries.last as RawFileSystemFile).data, isNull);
+      },
+    );
+
+    test('walk fails if a listed directory disappears', () async {
+      final system = _MissingFolder()..addFile('lost/a.txt', Uint8List(1));
+      await expectLater(system.walk().toList(), throwsStateError);
+    });
+
     test('reads directory', () async {
       await fileSystem.initialize();
       fileSystem.addFile('dir/file1.txt', Uint8List(0));
@@ -201,3 +216,13 @@ class _RecordingMockFileSystem extends MockFileSystem {
 }
 
 typedef _AssetRead = ({String path, int listLevel, bool readData});
+
+class _MissingFolder extends MockFileSystem {
+  @override
+  Future<RawFileSystemEntity?> readAsset(
+    String path, {
+    bool readData = true,
+    bool forceRemote = false,
+  }) async =>
+      path == '/lost' ? null : super.readAsset(path, readData: readData);
+}

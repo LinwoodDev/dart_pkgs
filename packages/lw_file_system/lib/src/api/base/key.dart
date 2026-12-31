@@ -163,26 +163,16 @@ class KeyDirectoryFileSystem extends KeyFileSystem {
     return null;
   }
 
+  /// Set [strict] when a partial listing would be unsafe, e.g. for backups.
   @override
-  Future<List<String>> getKeys() async {
-    final directory = await fileSystem.getRootDirectory(
-      listLevel: allListLevel,
-      readData: false,
-    );
-    final assets = <String>[];
-    final remaining = [...directory.assets];
-    while (remaining.isNotEmpty) {
-      final asset = remaining.removeAt(0);
-      final path = asset.path;
-      if (asset is RawFileSystemFile) {
-        if (path.endsWith(config.keySuffix)) {
-          assets.add(path.substring(0, path.length - config.keySuffix.length));
-        }
-      } else if (asset is RawFileSystemDirectory) {
-        remaining.addAll(asset.assets);
-      }
-    }
-    return assets;
+  Future<List<String>> getKeys({bool strict = false}) async {
+    final suffix = config.keySuffix;
+    final entries = strict ? fileSystem.walk() : listFiles();
+    return [
+      await for (final entry in entries)
+        if (entry is RawFileSystemFile && entry.path.endsWith(suffix))
+          entry.path.substring(0, entry.path.length - suffix.length),
+    ];
   }
 
   @override

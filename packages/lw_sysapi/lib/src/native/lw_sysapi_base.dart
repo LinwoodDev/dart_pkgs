@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel;
+
+import 'package:glyph_path/glyph_path.dart';
+
 import '../display_metrics.dart';
 
 import 'lw_sysapi_stub.dart'
@@ -9,6 +13,33 @@ import 'lw_sysapi_stub.dart'
 
 abstract class SysAPIPlatform {
   FutureOr<List<String>?> getFonts();
+
+  Future<Float64List?> textOutline(
+    String text,
+    String family,
+    int weight,
+    List<double>? advances,
+  ) async {
+    // GDI expects integer advances. Round positions to avoid cumulative drift.
+    Int32List? dx;
+    if (advances != null && advances.length == text.length) {
+      dx = Int32List(text.length);
+      var x = 0.0;
+      for (var i = 0; i < advances.length; i++) {
+        final next = x + advances[i] * 1024;
+        if (!next.isFinite || next.abs() > 0x3fffffff) return null;
+        dx[i] = next.round() - x.round();
+        x = next;
+      }
+    }
+    const channel = MethodChannel('linwood.dev/lw_sysapi');
+    return channel.invokeMethod<Float64List>('getTextOutline', {
+      'text': text,
+      'family': family,
+      'weight': weight,
+      'advances': ?dx,
+    });
+  }
 
   FutureOr<DisplayMetrics?> getDisplayMetrics() => null;
 
@@ -80,7 +111,7 @@ abstract class ClipboardManager {
   FutureOr<bool> setContent(ClipboardContent content);
 }
 
-class SysAPIBase implements SysAPIPlatform {
+class SysAPIBase extends SysAPIPlatform {
   @override
   List<String>? getFonts() {
     return null;
@@ -146,4 +177,66 @@ class SysAPI {
     if (internal) return InternalClipboardManager();
     return _instance.getClipboardManager();
   }
+
+  /// Request a font outline at 1024 units per em, relative to a
+  /// left-aligned baseline, with y increasing downwards. The platform may
+  /// substitute fonts. Check the result against the intended rendering.
+  ///
+  /// Each verb is followed by x,y pairs: 0 move, 1 line, 2 cubic (3 pairs),
+  /// 3 close, 4 quadratic (2 pairs). Null means no outline is available.
+  /// [fontData] uses the supplied face directly, without system lookup.
+  /// [advances] optionally supplies one advance per UTF-16 unit, in ems.
+  static Future<Float64List?> getTextOutline(
+    String text, {
+    required String family,
+    required int weight,
+    Uint8List? fontData,
+    List<double>? advances,
+  }) async {
+    if (text.isEmpty ||
+        text.length > 4096 ||
+        text.contains('\u0000') ||
+        family.contains('\u0000') ||
+        weight < 1 ||
+        weight > 1000) {
+      return null;
+    }
+    try {
+      if (fontData != null) return outlineFromFont(text, fontData);
+      return await _instance.textOutline(text, family, weight, advances);
+    } catch (_) {
+      // Missing plugin, denied local font access or unsupported font format.
+      return null;
+    }
+  }
+}
+
+final _fonts = Expando<Font>();
+Float64List outlineFromFont(String text, Uint8List bytes) {
+  final font = _fonts[bytes] ??= Font.parse(bytes);
+  final path = font.generateGlyphPaths(text, fontSize: 1024);
+  final data = <double>[];
+  for (final c in path.commands) {
+    switch (c) {
+      case MoveTo():
+        data.addAll([0, c.x, -c.y]);
+      case LineTo():
+        data.addAll([1, c.x, -c.y]);
+      case QuadTo():
+        data.addAll([4, c.controlX, -c.controlY, c.x, -c.y]);
+      case CubicTo():
+        data.addAll([
+          2,
+          c.control1X,
+          -c.control1Y,
+          c.control2X,
+          -c.control2Y,
+          c.x,
+          -c.y,
+        ]);
+      case ClosePath():
+        data.add(3);
+    }
+  }
+  return Float64List.fromList(data);
 }

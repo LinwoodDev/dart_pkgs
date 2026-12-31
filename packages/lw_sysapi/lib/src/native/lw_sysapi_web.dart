@@ -18,16 +18,50 @@ external JSPromise<JSArray<FontData>> queryLocalFonts();
 extension type FontData._(JSObject _) implements JSObject {
   external FontData();
   external String get family;
+  external String get style;
+  external JSPromise<html.Blob> blob();
 }
 
 class SysAPIWeb extends SysAPIPlatform {
+  List<FontData>? _faces;
+  FontData? _lastFace;
+  Uint8List? _font;
+
   @override
   Future<List<String>?> getFonts() async {
-    if (!html.window.hasProperty('queryLocalFonts'.toJS).toDart) {
-      return null;
+    if (!html.window.hasProperty('queryLocalFonts'.toJS).toDart) return null;
+    final faces = _faces ??= (await queryLocalFonts().toDart).toDart;
+    return faces.map((e) => e.family).toSet().toList();
+  }
+
+  @override
+  Future<Float64List?> textOutline(
+    String text,
+    String family,
+    int weight,
+    List<double>? advances,
+  ) async {
+    // Only use local faces previously obtained by an explicit getFonts call.
+    final matches = _faces?.where(
+      (f) =>
+          f.family.toLowerCase() == family.toLowerCase() &&
+          !RegExp('italic|oblique', caseSensitive: false).hasMatch(f.style),
+    );
+    if (matches == null || matches.isEmpty) return null;
+    final face =
+        matches
+            .where(
+              (f) =>
+                  f.style.toLowerCase() == (weight >= 600 ? 'bold' : 'regular'),
+            )
+            .firstOrNull ??
+        matches.first;
+    if (_lastFace != face) {
+      final blob = await face.blob().toDart;
+      _font = (await blob.arrayBuffer().toDart).toDart.asUint8List();
+      _lastFace = face;
     }
-    final data = await queryLocalFonts().toDart;
-    return data.toDart.map((e) => e.family).toSet().toList();
+    return outlineFromFont(text, _font!);
   }
 
   @override

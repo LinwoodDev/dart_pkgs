@@ -1,4 +1,4 @@
-// Versioned addon for pdfrx 2.6.x. Reuses its worker/runtime assets unchanged.
+// Versioned addon for pdfrx 3.9.x. Reuses its worker/runtime assets unchanged.
 const base = new URL(globalThis.pdfrxPlusBaseModulesUrl ?? '../pdfrx/assets/', document.baseURI);
 const addon = new URL('./pdfrx_plus_worker.js', import.meta.url);
 const bootstrap = `const pdfiumWasmUrl=${JSON.stringify(new URL('pdfium.wasm', base).href)};` +

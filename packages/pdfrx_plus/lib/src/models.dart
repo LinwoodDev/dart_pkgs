@@ -419,6 +419,17 @@ List<List<PdfPoint>> _points(dynamic v) => List.unmodifiable(
   ),
 );
 
+/// Adds an annotation in the same worker batch as other page commands.
+class PdfAddAnnotation extends PdfObjectCommand {
+  const PdfAddAnnotation(this.spec);
+  final PdfAnnotationSpec spec;
+  @override
+  Map<String, Object?> toMessage() => {
+    'type': 'annotation',
+    'spec': spec.toMessage(),
+  };
+}
+
 /// Semantic PDF annotation. Geometry is in raw PDF page coordinates.
 class PdfAnnotationSpec {
   PdfAnnotationSpec({
@@ -432,6 +443,7 @@ class PdfAnnotationSpec {
     this.flags = 4,
     this.quadPoints = const [],
     this.inkStrokes = const [],
+    this.inkOutline,
     this.uri,
   }) : id = id ?? _newId();
   final PdfAnnotationType type;
@@ -440,6 +452,41 @@ class PdfAnnotationSpec {
   final PdfRgba color;
   final int flags;
   final List<List<PdfPoint>> quadPoints, inkStrokes;
+
+  /// Optional opaque, filled ink outline in raw page coordinates. This is
+  /// attached to the annotation, so deleting the stroke removes both.
+  final PdfVectorPath? inkOutline;
+
+  String _appearance(PdfVectorPath outline) {
+    if (type != PdfAnnotationType.ink ||
+        inkStrokes.isEmpty ||
+        color.alpha != 255 ||
+        outline._commands.isEmpty ||
+        outline._commands.first.first != 0) {
+      throw ArgumentError(
+        'An ink outline requires opaque ink with a centerline and a path',
+      );
+    }
+    String number(double value) {
+      if (!value.isFinite || value.abs() >= 1e21) {
+        throw ArgumentError.value(value);
+      }
+      return value.toStringAsFixed(5).replaceFirst(RegExp(r'\.?0+$'), '');
+    }
+
+    final result = StringBuffer('q ');
+    result.writeln(
+      '${color.values.take(3).map((v) => number(v / 255)).join(' ')} rg',
+    );
+    for (final cmd in outline._commands) {
+      for (final n in cmd.skip(1)) {
+        result.write('${number(n)} ');
+      }
+      result.writeln(const ['m', 'l', 'c', 'h'][cmd.first.toInt()]);
+    }
+    return (result..write('f Q')).toString();
+  }
+
   final String? uri;
   Map<String, Object?> toMessage() => {
     'subtype': type.value,
@@ -451,6 +498,7 @@ class PdfAnnotationSpec {
     'color': color.values,
     'flags': flags,
     'quads': quadPoints.map((q) => q.map((p) => [p.x, p.y]).toList()).toList(),
+    if (inkOutline != null) 'appearance': _appearance(inkOutline!),
     'ink': inkStrokes.map((s) => s.map((p) => [p.x, p.y]).toList()).toList(),
     'uri': uri,
     'modified': PdfDateTime.fromDateTime(DateTime.now().toUtc()).pdfDateString,

@@ -31,6 +31,12 @@ public class SwiftLwSysapiPlugin: NSObject, FlutterPlugin {
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     if fileDialogs?.handle(call, result: result) == true { return }
     switch call.method {
+    case "getTextOutline":
+      guard let path = systemTextOutline(call.arguments) else {
+        result(nil)
+        return
+      }
+      result(FlutterStandardTypedData(float64: path.withUnsafeBytes { Data($0) }))
     case "writeClipboard":
       guard
         let arguments = call.arguments as? [String: Any],

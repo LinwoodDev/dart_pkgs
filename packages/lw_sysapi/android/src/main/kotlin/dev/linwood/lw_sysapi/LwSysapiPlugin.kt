@@ -6,6 +6,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.PathIterator
 import android.net.Uri
 import android.os.Build
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -66,9 +67,42 @@ class LwSysapiPlugin: FlutterPlugin, MethodCallHandler, ActivityResultListener, 
     dropTarget?.attach(null)
   }
 
+  @android.annotation.TargetApi(34)
+  private fun getTextOutline(call: MethodCall): DoubleArray? {
+    val text = call.argument<String>("text") ?: return null
+    val family = call.argument<String>("family") ?: return null
+    val weight = call.argument<Int>("weight") ?: return null
+    val paint = android.graphics.Paint(android.graphics.Paint.SUBPIXEL_TEXT_FLAG)
+    val face = android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL)
+    paint.typeface = android.graphics.Typeface.create(face, weight, false)
+    paint.textSize = 1024f
+    val path = android.graphics.Path()
+    paint.getTextPath(text, 0, text.length, 0f, 0f, path)
+    val iterator = path.pathIterator
+    val points = FloatArray(8)
+    val output = ArrayList<Double>()
+    fun emit(verb: Double, start: Int, end: Int) {
+      output.add(verb)
+      for (i in start until end) output.add(points[i].toDouble())
+    }
+    while (iterator.hasNext()) {
+      when (iterator.next(points, 0)) {
+        PathIterator.VERB_MOVE -> emit(0.0, 0, 2)
+        PathIterator.VERB_LINE -> emit(1.0, 2, 4)
+        PathIterator.VERB_QUAD -> emit(4.0, 2, 6)
+        PathIterator.VERB_CUBIC -> emit(2.0, 2, 8)
+        PathIterator.VERB_CLOSE -> output.add(3.0)
+        else -> return null
+      }
+    }
+    return output.toDoubleArray()
+  }
+
   override fun onMethodCall(call: MethodCall, result: Result) {
     if (fileDialogs?.handle(call, result) == true) return
-    if (call.method == "getDisplayMetrics") {
+    if (call.method == "getTextOutline") {
+      result.success(if (Build.VERSION.SDK_INT >= 34) getTextOutline(call) else null)
+    } else if (call.method == "getDisplayMetrics") {
       result.success(getDisplayMetrics())
     } else if (call.method == "writeClipboard") {
       val mimeType = call.argument<String>("type")

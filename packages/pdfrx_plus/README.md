@@ -73,6 +73,44 @@ on existing top-level objects. A batch is **not transactional**: on failure,
 earlier successful commands can remain applied. For atomic export, edit an
 owned document copy and discard it on error.
 
+## Draw SVG graphics
+
+`PdfSvg.tryParse` uses the SVG compiler from flutter_svg without requiring
+Flutter. Normalize CSS before parsing. Reuse the result across placements.
+The default transform places the bottom left at (0, 0).
+
+```dart
+final drawing = PdfSvg.tryParse(source);
+if (drawing != null && drawing.fitsViewport) {
+  await page.addObjects(drawing.draw(
+    transform: PdfAffineTransform(
+      rect.width / drawing.width, 0, 0, -rect.height / drawing.height,
+      rect.left, rect.top,
+    ),
+  ));
+}
+```
+
+Solid fills and strokes become PDF paths. Linear and radial gradients use
+PDF axial and radial shadings inside placed forms, including multi-stop
+colors and variable opacity. Gradient strokes use shading patterns.
+
+For text, use `await PdfSvg.tryParseWithText(source, resolveText: resolver)`.
+The resolver receives the text, font family list, size, numeric weight and
+color. Return `PdfSvgTextMetrics` with the advance width, ascent and descent
+measured by the host, plus matching TrueType bytes or a standard font name.
+The result emits searchable text with the original baseline and chunk
+alignment. Alternatively, supply an `outline` in y-up baseline coordinates
+to draw a filled path without embedding a font. Outlined text is not
+searchable. For unsupported runs the resolver may supply an image positioned
+relative to the baseline, preserving the surrounding vectors. Return null
+if no accurate representation is available.
+
+Unsupported commands such as masks, group layers, repeating gradients,
+decorated text and embedded images return null for the whole drawing.
+The compiler defines the accepted SVG subset. `fitsViewport` checks path
+coordinates and measured text bounds, excluding stroke thickness.
+
 ## Preserve and place a source PDF page
 
 ```dart
@@ -101,21 +139,22 @@ operand first. Negative scaling, offsets, rotation and shear are supported.
 Source bytes are never modified. Original page content is imported as a Form
 XObject, preserving text, vectors, images and their resources. Page bounds clip
 the result. Annotations are copied by default; set `copyAnnotations: false` to
-exclude them. Original appearance streams are preserved in an additional vector
-form, produced from a **disposable clone**, with semantic annotations retained
-without a second painted appearance. The original source page is not flattened.
+exclude them. Editable placement keeps self-contained vector appearances in
+page coordinates attached to each annotation. PDFium highlights are regenerated
+from color and quads. Resource-dependent appearances, widgets, stamps, reply
+threads and internal destinations cannot be freely placed. Use a copy of the
+document or assemble whole pages to retain the original annotation dictionaries.
+Editing encrypted/signed documents does not preserve signatures.
 
-Unsupported annotation copying (including widgets, stamps, reply threads and
-internal document destinations) throws instead of silently dropping metadata.
-PDFium appearance flattening preserves the visible appearance; it does not
-preserve every interactive behavior or separate screen/print appearance policy.
-For these documents callers can explicitly choose a raster fallback or exclude
-annotations. Editing encrypted/signed documents does not preserve signatures.
+For pressure-sensitive strokes use `PdfAnnotationSpec.inkOutline` with an
+opaque color, page-space outline, matching bounds and standard ink centerline.
+`PdfAddAnnotation` batches these with drawing commands. PDF readers can
+regenerate the outline when a user changes the stroke.
 
 ## Web compatibility
 
-The Web backend currently targets **pdfrx 2.6.x / pdfrx_engine 0.6.x** and is
-tested with pdfrx 2.6.5. It extends the existing worker with a small, versioned
+The Web backend currently targets **pdfrx 3.9.x / pdfrx_engine 0.11.x** and is
+tested with pdfrx 3.9.1. It extends the existing worker with a small, versioned
 JavaScript addon and imports the original pdfrx client/worker/WASM assets. It
 does not copy the upstream implementation or import private Dart classes.
 
@@ -137,10 +176,11 @@ PDFIUM_TEST_MODULE_PATH=/path/to/libpdfium.so dart test
 Real upstream Web worker and WASM, without a browser:
 
 ```sh
-node test/web_worker_test.mjs /path/to/pdfrx-2.6.5/assets
+node test/web_worker_test.mjs /path/to/pdfrx-3.9.1/assets
 ```
 
-Butterfly's `test/integration/pdf_build_smoke.dart` additionally exercises the
-actual Flutter Web initialization, original pdfrx document classes, JS interop,
-editing, saving and reopening in a browser. Run it with `flutter run -d chrome
---target test/integration/pdf_build_smoke.dart` from Butterfly's `app` directory.
+Butterfly's `test/integration/pdf_build_smoke_test.dart` additionally exercises
+Flutter Web initialization, concurrent documents and saving in a browser.
+From Butterfly's `app` directory, run `flutter test test/integration/pdf_build_smoke_test.dart`
+for the native test or `flutter run -d chrome --target test/integration/pdf_build_smoke.dart`
+for a standalone browser check. A successful run displays "PDF worker integration passed".

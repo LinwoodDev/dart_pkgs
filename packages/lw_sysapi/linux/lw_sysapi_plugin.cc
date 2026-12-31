@@ -2,6 +2,8 @@
 
 #include <gtk/gtk.h>
 #include <cstring>
+#include <vector>
+#include <pango/pangocairo.h>
 #include "linux_file_dialogs.h"
 
 struct _LwSysapiPlugin {
@@ -127,6 +129,54 @@ static FlValue* get_display_metrics(LwSysapiPlugin* self) {
   return result;
 }
 
+// Shape with the desktop's Pango font map. A recording surface is sufficient
+// for collecting Bezier outlines, regardless of the text's extents.
+static FlValue* get_text_outline(FlValue* args) {
+  if (!args || fl_value_get_type(args) != FL_VALUE_TYPE_MAP) return nullptr;
+  FlValue* text = fl_value_lookup_string(args, "text");
+  FlValue* family = fl_value_lookup_string(args, "family");
+  FlValue* weight = fl_value_lookup_string(args, "weight");
+  if (!text || fl_value_get_type(text) != FL_VALUE_TYPE_STRING ||
+      !family || fl_value_get_type(family) != FL_VALUE_TYPE_STRING ||
+      !weight || fl_value_get_type(weight) != FL_VALUE_TYPE_INT) {
+    return nullptr;
+  }
+  cairo_surface_t* surface =
+      cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, nullptr);
+  cairo_t* cr = cairo_create(surface);
+  cairo_surface_destroy(surface);
+  PangoLayout* layout = pango_cairo_create_layout(cr);
+  PangoFontDescription* font = pango_font_description_new();
+  const char* name = fl_value_get_string(family);
+  if (*name) pango_font_description_set_family(font, name);
+  pango_font_description_set_weight(font, static_cast<PangoWeight>(fl_value_get_int(weight)));
+  // A smaller em keeps long runs within Pango's fixed point coordinate range.
+  pango_font_description_set_absolute_size(font, 128 * PANGO_SCALE);
+  pango_layout_set_font_description(layout, font);
+  pango_font_description_free(font);
+  pango_layout_set_text(layout, fl_value_get_string(text), -1);
+  cairo_move_to(cr, 0, -pango_layout_get_baseline(layout) / double(PANGO_SCALE));
+  pango_cairo_layout_path(cr, layout);
+  g_object_unref(layout);
+  cairo_path_t* path = cairo_copy_path(cr);
+  cairo_destroy(cr);
+  std::vector<double> out;
+  if (path->status == CAIRO_STATUS_SUCCESS) {
+    for (int i = 0; i < path->num_data;) {
+      const auto* segment = path->data + i;
+      // Cairo uses move=0, line=1, cubic=2, close=3.
+      out.push_back(static_cast<double>(segment->header.type));
+      for (int j = 1; j < segment->header.length; ++j) {
+        out.push_back(8 * segment[j].point.x);
+        out.push_back(8 * segment[j].point.y);
+      }
+      i += segment->header.length;
+    }
+  }
+  cairo_path_destroy(path);
+  return out.empty() ? nullptr : fl_value_new_float_list(out.data(), out.size());
+}
+
 static void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   auto* self = static_cast<LwSysapiPlugin*>(data);
   g_autoptr(FlView) view = FL_VIEW(g_weak_ref_get(&self->view));
@@ -134,7 +184,10 @@ static void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer data) 
   if (lw_sysapi_handle_file_dialog(call, parent && GTK_IS_WINDOW(parent) ? GTK_WINDOW(parent) : nullptr,
                                   G_OBJECT(self), &self->file_dialog_open)) return;
   g_autoptr(FlMethodResponse) response = nullptr;
-  if (std::strcmp(fl_method_call_get_name(call), "getDisplayMetrics") == 0) {
+  if (std::strcmp(fl_method_call_get_name(call), "getTextOutline") == 0) {
+    g_autoptr(FlValue) path = get_text_outline(fl_method_call_get_args(call));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(path));
+  } else if (std::strcmp(fl_method_call_get_name(call), "getDisplayMetrics") == 0) {
     g_autoptr(FlValue) metrics = get_display_metrics(self);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(metrics));
   } else {

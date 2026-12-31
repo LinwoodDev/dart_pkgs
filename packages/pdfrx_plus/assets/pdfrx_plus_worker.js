@@ -1,7 +1,7 @@
 /* pdfrx_plus: small addon to pdfrx's existing PDFium worker, protocol v1. */
 (() => {
   if (typeof Pdfium === 'undefined' || typeof functions === 'undefined' || typeof disposers === 'undefined') {
-    throw new Error('Incompatible pdfrx worker: pdfrx_plus requires the pdfrx 2.6.x worker protocol');
+    throw new Error('Incompatible pdfrx worker: pdfrx_plus requires the pdfrx 3.9.x worker protocol');
   }
   const supportedAnnotations = new Set([1, 2, 3, 5, 6, 9, 10, 11, 12, 15]);
   const multiply = (a, b) => [a[0]*b[0]+a[2]*b[1], a[1]*b[0]+a[3]*b[1],
@@ -66,6 +66,15 @@
         try {
           const r = alloc(16), color = alloc(16);
           check(api.FPDFAnnot_GetRect(annot, r), 'Annotation rectangle');
+          const apSize = api.FPDFAnnot_GetAP(annot,0,0,0);
+          let appearance;
+          if (sourceDoc !== doc && apSize > 2) {
+            // Recover /C only on the private placement copy.
+            const p = alloc(apSize);
+            check(api.FPDFAnnot_GetAP(annot,0,p,apSize) === apSize,'Read annotation appearance');
+            appearance = new TextDecoder('utf-16le').decode(new Uint8Array(Pdfium.memory.buffer,p,apSize-2));
+            check(api.FPDFAnnot_SetAP(annot,0,0),'Read annotation color');
+          }
           const hasColor = api.FPDFAnnot_GetColor(annot, 0, color, color+4, color+8, color+12);
           const quads = [], ink = [];
           for (let q = 0; q < api.FPDFAnnot_CountAttachmentPoints(annot); q++) {
@@ -91,7 +100,7 @@
           }
           result.push({index:i, subtype:api.FPDFAnnot_GetSubtype(annot), rect:Array.from(f32(r,4)),
             color:hasColor?Array.from(u32(color,4)):[255,255,0,255], flags:api.FPDFAnnot_GetFlags(annot),
-            colorAvailable:!!hasColor,hasAppearance:api.FPDFAnnot_GetAP(annot,0,0,0)>0,
+            colorAvailable:!!hasColor,hasAppearance:apSize>2,appearance,
             quads, ink, id:string(annot,'NM'), title:string(annot,'T'), content:string(annot,'Contents'),
             subject:string(annot,'Subj'), modified:string(annot,'M'), created:string(annot,'CreationDate'),
             replyTo:linkedId(annot,'IRT'), popupId:linkedId(annot,'Popup'), uri});
@@ -166,7 +175,7 @@
           if (!m.uri) throw new Error('Only URI link annotations can be written');
           check(api.FPDFAnnot_SetURI(annot,utf8(m.uri)),'Link URI');
         }
-        if(m.blankAppearance)check(api.FPDFAnnot_SetAP(annot,0,utf16('')),'Preserve annotation appearance layer');
+        if(!preserveAppearance && m.appearance)check(api.FPDFAnnot_SetAP(annot,0,utf16(m.appearance)),'Set annotation appearance');
       } catch (e) {
         if (index===null) api.FPDFPage_RemoveAnnot(page,api.FPDFPage_GetAnnotIndex(page,annot));
         throw e;
@@ -186,6 +195,16 @@
         const copied=m.copyAnnotations?annotations(sourcePage,source):[];
         for (const a of copied) {
           if (a.subtype===16) continue;
+          if (a.appearance) {
+            if (a.subtype===9 && a.appearance.startsWith('/GS gs ') &&
+                !a.appearance.slice(7).includes('/') && a.colorAvailable && a.quads.length) {
+              delete a.appearance;
+            } else if (a.appearance.includes('/') || a.appearance.includes('BI')) {
+              throw new Error('Cannot copy resource-dependent annotation appearance');
+            } else {
+              a.appearance = 'q '+matrix.map(n=>n.toFixed(9)).join(' ')+' cm\n'+a.appearance+'\nQ';
+            }
+          }
           if (!supportedAnnotations.has(a.subtype) || (a.subtype===2 && !a.uri) || a.replyTo) {
             throw new Error(`Cannot preserve annotation subtype ${a.subtype} on a placed PDF page`);
           }
@@ -194,39 +213,15 @@
         try {
           insertForm(page,xobject,formMatrix);
         } finally { api.FPDF_CloseXObject(xobject); }
-        const preserveAppearance=copied.some(a=>a.hasAppearance);
-        if(preserveAppearance) {
-          const appearanceDoc=api.FPDF_LoadMemDocument(buffer,data.length,m.password?utf8(m.password):0);
-          check(appearanceDoc,'Open annotation appearance copy');
-          const appearancePage=api.FPDF_LoadPage(appearanceDoc,m.pageIndex);
-          try {
-            check(appearancePage,'Load annotation appearance page');
-            for(let i=api.FPDFPage_CountObjects(appearancePage)-1;i>=0;i--) {
-              const obj=api.FPDFPage_GetObject(appearancePage,i);
-              check(api.FPDFPage_RemoveObject(appearancePage,obj),'Isolate annotation appearance');api.FPDFPageObj_Destroy(obj);
-            }
-            check(api.FPDFPage_GenerateContent(appearancePage),'Generate appearance page');
-            const bitmap=api.FPDFBitmap_Create(1,1,1);
-            check(bitmap,'Create annotation appearance bitmap');
-            try{api.FPDF_RenderPageBitmap(bitmap,appearancePage,0,0,1,1,0,1);}finally{api.FPDFBitmap_Destroy(bitmap);}
-            const status=api.FPDFPage_Flatten(appearancePage,0);check(status,'Flatten annotation appearance copy');
-            if(status===1) {
-              const appearance=api.FPDF_NewXObjectFromPage(doc,appearanceDoc,m.pageIndex);check(appearance,'Import annotation appearance');
-              try {
-                insertForm(page,appearance,formMatrix);
-              } finally{api.FPDF_CloseXObject(appearance);}
-            }
-          } finally{if(appearancePage)api.FPDF_ClosePage(appearancePage);api.FPDF_CloseDocument(appearanceDoc);}
-        }
         for (const a of copied) {
           if (a.subtype===16) continue;
           writeAnnotation(page,{...a,rect:transformedRect(matrix,a.rect),
-            blankAppearance:preserveAppearance,
             quads:a.quads.map(q=>q.map(p=>point(matrix,p))),ink:a.ink.map(s=>s.map(p=>point(matrix,p)))});
         }
       } finally { if(sourcePage)api.FPDF_ClosePage(sourcePage); api.FPDF_CloseDocument(source); }
     }
     function draw(page,m) {
+      if (m.type==='annotation') { writeAnnotation(page,m.spec); return; }
       if (m.type==='page') { place(page,m); return; }
       if (m.type==='transformObject') { transform(objectAt(page,m.index),m.matrix); return; }
       if (m.type==='removeObject') {
@@ -284,7 +279,7 @@
     try {
       if(request.action==='capabilities') {
         for(const name of ['FPDF_NewXObjectFromPage','FPDF_NewFormObjectFromXObject','FPDFPage_InsertObject',
-          'FPDFPage_GetAnnotCount','FPDFAnnot_GetStringValue','FPDFPage_CreateAnnot','FPDFAnnot_SetURI','FPDFPage_Flatten']) {
+          'FPDFPage_GetAnnotCount','FPDFAnnot_GetStringValue','FPDFPage_CreateAnnot','FPDFAnnot_SetURI','FPDFAnnot_GetAP','FPDFAnnot_SetAP']) {
           if(typeof api[name]!=='function')throw new Error(`Incompatible PDFium WASM: missing ${name}`);
         }
         return {protocol:1};

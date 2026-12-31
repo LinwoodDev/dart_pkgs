@@ -9,10 +9,70 @@
 #include <memory>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include "drop_target.h"
 #include "windows_file_dialogs.h"
 
 namespace {
+
+flutter::EncodableValue GetTextOutline(const flutter::EncodableValue* args) {
+  const auto* map = std::get_if<flutter::EncodableMap>(args);
+  if (!map) return {};
+  const auto arg = [map](const char* key) -> const flutter::EncodableValue* {
+    const auto it = map->find(flutter::EncodableValue(key));
+    return it == map->end() ? nullptr : &it->second;
+  };
+  const auto wide = [&](const char* key, wchar_t* buffer, int size) {
+    const auto* value = std::get_if<std::string>(arg(key));
+    return value && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+        value->c_str(), -1, buffer, size) > 0;
+  };
+  LOGFONTW spec{};
+  wchar_t text[4097];
+  const auto* weight = std::get_if<int32_t>(arg("weight"));
+  const auto* dx = std::get_if<std::vector<int32_t>>(arg("advances"));
+  if (!weight || !wide("family", spec.lfFaceName, LF_FACESIZE) ||
+      !wide("text", text, 4097) || !*text || (dx && dx->size() != wcslen(text))) return {};
+  spec.lfHeight = -1024;
+  spec.lfWeight = *weight;
+  spec.lfCharSet = DEFAULT_CHARSET;
+  HDC dc = CreateCompatibleDC(nullptr);
+  if (!dc) return {};
+  HFONT font = CreateFontIndirectW(&spec);
+  const auto previous = font ? SelectObject(dc, font) : nullptr;
+  std::vector<POINT> points;
+  std::vector<BYTE> types;
+  if (previous && SetBkMode(dc, TRANSPARENT) &&
+      SetTextAlign(dc, TA_BASELINE) != GDI_ERROR && BeginPath(dc) &&
+      ExtTextOutW(dc, 0, 0, 0, nullptr, text, static_cast<UINT>(wcslen(text)),
+                  dx ? dx->data() : nullptr) && EndPath(dc)) {
+    const int count = GetPath(dc, nullptr, nullptr, 0);
+    if (count > 0 && count <= 1000000) {
+      points.resize(count);
+      types.resize(count);
+      if (GetPath(dc, points.data(), types.data(), count) != count) types.clear();
+    }
+  }
+  if (previous) SelectObject(dc, previous);
+  if (font) DeleteObject(font);
+  DeleteDC(dc);
+  if (types.empty()) return {};
+
+  std::vector<double> path;
+  for (size_t i = 0; i < types.size();) {
+    const int verb = types[i] & ~PT_CLOSEFIGURE;
+    if (verb != PT_MOVETO && verb != PT_LINETO && verb != PT_BEZIERTO) return {};
+    path.push_back(verb == PT_MOVETO ? 0 : verb == PT_LINETO ? 1 : 2);
+    const int count = verb == PT_BEZIERTO ? 3 : 1;
+    for (int j = 0; j < count; ++j, ++i) {
+      if (i >= types.size() || (types[i] & ~PT_CLOSEFIGURE) != verb) return {};
+      path.push_back(points[i].x);
+      path.push_back(points[i].y);
+    }
+    if (types[i - 1] & PT_CLOSEFIGURE) path.push_back(3);
+  }
+  return flutter::EncodableValue(std::move(path));
+}
 
 class LwSysapiPlugin : public flutter::Plugin {
  public:
@@ -30,6 +90,8 @@ class LwSysapiPlugin : public flutter::Plugin {
             const HWND owner = registrar_->GetView() ? GetAncestor(registrar_->GetView()->GetNativeWindow(), GA_ROOT) : nullptr;
             LwSysapiFileDialog(call, std::move(result), owner);
             file_dialog_open_ = false;
+          } else if (call.method_name() == "getTextOutline") {
+            result->Success(GetTextOutline(call.arguments()));
           } else if (call.method_name() == "getDisplayMetrics") {
             result->Success(GetDisplayMetrics());
           } else {

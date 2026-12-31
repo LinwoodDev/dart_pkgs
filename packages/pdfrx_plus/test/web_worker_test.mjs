@@ -71,6 +71,30 @@ try {
     const pixels=new Uint8Array(h.memory().buffer,buffer,stride*200), at=65*stride+45*4;
     assert.ok(pixels[at+2]>240);assert.ok(pixels[at+1]<20);
   } finally {api.FPDFBitmap_Destroy(bitmap);api.FPDF_ClosePage(targetPage);}
+  const ink = {subtype:15,rect:[20,60,60,20],id:'ink',flags:4,
+    color:[255,0,0,255],quads:[],ink:[[[20,40],[60,40]]]};
+  call(target.docHandle,'addPage',{width:100,height:100});
+  call(target.docHandle,'annotation',{pageIndex:2,spec:ink});
+  assert.equal(call(target.docHandle,'annotations',{pageIndex:2})[0].hasAppearance,false);
+  call(target.docHandle,'removeAnnotation',{pageIndex:2,index:0});
+  call(target.docHandle,'objects',{pageIndex:2,commands:[{type:'annotation',
+    spec:{...ink,appearance:'q 1 0 0 rg 20 20 40 40 re f Q'}}]});
+  const withInk=h.functions.encodePdf({docHandle:target.docHandle});
+  call(restored.docHandle,'addPage',{width:200,height:200});
+  call(restored.docHandle,'objects',{pageIndex:1,commands:[{type:'page',
+    data:new Uint8Array(withInk.result?.data ?? withInk.data),pageIndex:2,
+    matrix:[1,0,0,-1,50,100],copyAnnotations:true}]});
+  const sampleBlue=()=>{
+    const page=api.FPDF_LoadPage(restored.docHandle,1), bm=api.FPDFBitmap_Create(200,200,1);
+    try {
+      api.FPDFBitmap_FillRect(bm,0,0,200,200,0xffffffff);
+      api.FPDF_RenderPageBitmap(bm,page,0,0,200,200,0,1);
+      return new Uint8Array(h.memory().buffer,api.FPDFBitmap_GetBuffer(bm),api.FPDFBitmap_GetStride(bm)*200)[160*api.FPDFBitmap_GetStride(bm)+90*4];
+    } finally {api.FPDFBitmap_Destroy(bm);api.FPDF_ClosePage(page);}
+  };
+  assert.equal(sampleBlue(),0);
+  call(restored.docHandle,'removeAnnotation',{pageIndex:1,index:0});
+  assert.equal(sampleBlue(),255);
   console.log('WASM integration passed: paths, text, Unicode comments, highlights, save/reopen, page offset, CropBox/rotation, deletion.');
 } finally {
   for(const doc of [source,target,restored])if(doc)h.functions.closeDocument(doc);

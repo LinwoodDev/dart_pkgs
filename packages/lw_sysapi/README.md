@@ -1,5 +1,20 @@
 # lw_sysapi
 
+## System font outlines
+
+`SysAPI.getTextOutline` returns glyph contours as a compact
+sequence of path commands at 1024 units per em. Coordinates are relative
+to the left baseline, with positive y down. Windows accepts per-character
+advances for simple runs. Linux uses Pango and Cairo, Apple platforms use
+Core Text, and Android uses the path iterator on API 34 or later.
+Supplied font bytes work offline on all platforms.
+Native platforms share a Flutter method channel. On web, glyph_path reads
+TrueType and OpenType faces previously returned by `SysAPI.getFonts()`.
+Requesting outlines never requests local font access.
+Unavailable outlines return null. Font fallback and
+shaping can differ from Flutter. Check the contours against the original
+layout before using them in a document.
+
 > Utility methods to access system information
 
 ## Features

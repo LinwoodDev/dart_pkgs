@@ -14,16 +14,32 @@ Future<Object?> execute(
   PdfDocument document,
   Map<String, Object?> request,
 ) async {
-  final modulePath = Pdfrx.pdfiumModulePath;
-  late Future<Object?> result;
-  await document.useNativeDocumentHandle((handle) {
-    // Queue on pdfrx's own worker so its font/file callbacks stay in their
-    // originating isolate. Do NOT await inside this callback: the worker is
-    // suspended until useNativeDocumentHandle returns and would deadlock.
-    final message = {...request, 'handle': handle, 'modulePath': modulePath};
-    result = PdfrxEntryFunctions.instance.compute(_dispatch, message);
-  });
-  return result;
+  final runner = PdfrxEntryFunctions.instance;
+  if (runner is! PdfrxCooperativeTaskRunner) {
+    throw UnsupportedError('Editing requires a native PDFium task runner');
+  }
+  return (runner as PdfrxCooperativeTaskRunner).computeCooperativeTask(
+    _EditTask.new,
+    {...request, 'modulePath': Pdfrx.pdfiumModulePath},
+    document: document,
+  );
+}
+
+// One batch owns the document for its worker step. Never yield with an open page.
+class _EditTask extends BackgroundWorkerTask<Object?> {
+  _EditTask(this.request, this.handle);
+  final Map<String, Object?> request;
+  final int? handle;
+  @override
+  late final Object? result;
+  @override
+  bool run() {
+    result = _dispatch({...request, 'handle': handle!});
+    return true;
+  }
+
+  @override
+  void dispose() {}
 }
 
 Object? _dispatch(Map<String, Object?> m) => using((arena) {
@@ -176,6 +192,22 @@ class _NativeContext {
       try {
         final r = arena<f.FS_RECTF>();
         check(api.FPDFAnnot_GetRect(annot, r) != 0, 'Annotation rectangle');
+        final appearanceSize = api.FPDFAnnot_GetAP(annot, 0, nullptr, 0);
+        String? appearance;
+        if (sourceDoc != null && appearanceSize > 2) {
+          // Only the disposable placement copy may be changed to recover /C.
+          final buffer = arena<UnsignedShort>((appearanceSize + 1) ~/ 2);
+          check(
+            api.FPDFAnnot_GetAP(annot, 0, buffer, appearanceSize) ==
+                appearanceSize,
+            'Read annotation appearance',
+          );
+          appearance = buffer.cast<Utf16>().toDartString();
+          check(
+            api.FPDFAnnot_SetAP(annot, 0, nullptr) != 0,
+            'Read annotation color',
+          );
+        }
         final color = arena<UnsignedInt>(4);
         final hasColor =
             api.FPDFAnnot_GetColor(
@@ -235,7 +267,8 @@ class _NativeContext {
               ? [color[0], color[1], color[2], color[3]]
               : [255, 255, 0, 255],
           'colorAvailable': hasColor,
-          'hasAppearance': api.FPDFAnnot_GetAP(annot, 0, nullptr, 0) > 0,
+          'hasAppearance': appearanceSize > 2,
+          'appearance': ?appearance,
           'flags': api.FPDFAnnot_GetFlags(annot),
           'quads': quads,
           'ink': ink,
@@ -382,6 +415,9 @@ class _NativeContext {
         final obj = objectAt(page, m['index'] as int);
         check(api.FPDFPage_RemoveObject(page, obj) != 0, 'Remove object');
         api.FPDFPageObj_Destroy(obj);
+        return;
+      case 'annotation':
+        writeAnnotation(page, m['spec'] as Map);
         return;
       case 'page':
         place(page, m);
@@ -640,10 +676,10 @@ class _NativeContext {
           'Link URI',
         );
       }
-      if (m['blankAppearance'] == true) {
+      if (!preserveAppearance && m['appearance'] != null) {
         check(
-          api.FPDFAnnot_SetAP(annot, 0, utf16('')) != 0,
-          'Preserve annotation appearance layer',
+          api.FPDFAnnot_SetAP(annot, 0, utf16(m['appearance'] as String)) != 0,
+          'Set annotation appearance',
         );
       }
     } catch (_) {
@@ -709,6 +745,26 @@ class _NativeContext {
           if (type == 16) {
             continue; // Popup contents belong to their parent note.
           }
+          final ap = annotation['appearance'] as String?;
+          if (ap != null) {
+            if (type == 9 &&
+                ap.startsWith('/GS gs ') &&
+                !ap.substring(7).contains('/') &&
+                annotation['colorAvailable'] == true &&
+                (annotation['quads'] as List).isNotEmpty) {
+              // Regenerate PDFium highlights from their quads and color.
+              annotation.remove('appearance');
+            } else if (ap.contains('/') || ap.contains('BI')) {
+              throw UnsupportedError(
+                'Cannot copy resource-dependent annotation appearance',
+              );
+            } else {
+              final values = matrix.values
+                  .map((n) => n.toStringAsFixed(9))
+                  .join(' ');
+              annotation['appearance'] = 'q $values cm\n$ap\nQ';
+            }
+          }
           if (!{1, 2, 3, 5, 6, 9, 10, 11, 12, 15}.contains(type) ||
               (type == 2 && annotation['uri'] == null) ||
               annotation['replyTo'] != null) {
@@ -724,73 +780,6 @@ class _NativeContext {
         } finally {
           api.FPDF_CloseXObject(xobject);
         }
-        final preserveAppearance = annotationsToCopy.any(
-          (a) => a['hasAppearance'] == true,
-        );
-        if (preserveAppearance) {
-          // Keep original AP resources as a vector form. Only this disposable
-          // copy is flattened; the source bytes and source content form stay intact.
-          final appearanceDoc = api.FPDF_LoadMemDocument64(
-            buffer.cast(),
-            data.length,
-            m['password'] == null ? nullptr : utf8(m['password'] as String),
-          );
-          check(appearanceDoc != nullptr, 'Open annotation appearance copy');
-          final appearancePage = api.FPDF_LoadPage(appearanceDoc, index);
-          try {
-            check(appearancePage != nullptr, 'Load annotation appearance page');
-            for (
-              var i = api.FPDFPage_CountObjects(appearancePage) - 1;
-              i >= 0;
-              i--
-            ) {
-              final obj = api.FPDFPage_GetObject(appearancePage, i);
-              check(
-                api.FPDFPage_RemoveObject(appearancePage, obj) != 0,
-                'Isolate annotation appearance',
-              );
-              api.FPDFPageObj_Destroy(obj);
-            }
-            check(
-              api.FPDFPage_GenerateContent(appearancePage) != 0,
-              'Generate appearance page',
-            );
-            final bitmap = api.FPDFBitmap_Create(1, 1, 1);
-            check(bitmap != nullptr, 'Create annotation appearance bitmap');
-            try {
-              api.FPDF_RenderPageBitmap(
-                bitmap,
-                appearancePage,
-                0,
-                0,
-                1,
-                1,
-                0,
-                1,
-              );
-            } finally {
-              api.FPDFBitmap_Destroy(bitmap);
-            }
-            final status = api.FPDFPage_Flatten(appearancePage, 0);
-            check(status != 0, 'Flatten annotation appearance copy');
-            if (status == 1) {
-              final appearance = api.FPDF_NewXObjectFromPage(
-                doc,
-                appearanceDoc,
-                index,
-              );
-              check(appearance != nullptr, 'Import annotation appearance');
-              try {
-                insertForm(page, appearance, formMatrix.values);
-              } finally {
-                api.FPDF_CloseXObject(appearance);
-              }
-            }
-          } finally {
-            if (appearancePage != nullptr) api.FPDF_ClosePage(appearancePage);
-            api.FPDF_CloseDocument(appearanceDoc);
-          }
-        }
         for (final annotation in annotationsToCopy) {
           if (annotation['subtype'] == 16) continue;
           final spec = PdfAnnotationSpec.fromMessage(annotation);
@@ -798,7 +787,6 @@ class _NativeContext {
           final transformed = {
             ...annotation,
             'rect': [bounds.left, bounds.top, bounds.right, bounds.bottom],
-            'blankAppearance': preserveAppearance,
             'quads': spec.quadPoints
                 .map((q) => q.map(matrix.apply).map((p) => [p.x, p.y]).toList())
                 .toList(),

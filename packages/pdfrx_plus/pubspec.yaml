@@ -2,13 +2,14 @@ name: pdfrx_plus
 description: PDFium object editing, annotations and page composition for pdfrx.
 version: 0.1.0
 environment:
-  sdk: ^3.13.0
+  sdk: ^3.14.0
 resolution: workspace
 dependencies:
-  pdfrx_engine: ^0.10.0
-  pdfium_dart: ^0.4.3
+  pdfrx_engine: ^0.11.1
+  pdfium_dart: ^0.4.5
   ffi: ^2.2.0
   synchronized: ^3.6.1+1
+  vector_graphics_compiler: ^1.3.10
   web: ^1.1.2
 dev_dependencies:
   test: ^1.32.0

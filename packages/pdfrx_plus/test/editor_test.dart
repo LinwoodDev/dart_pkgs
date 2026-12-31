@@ -18,6 +18,67 @@ void main() {
     return doc;
   }
 
+  test(
+    'SVG shadings keep color stops, alpha, holes, strokes and radial scaling',
+    () async {
+      final svg = PdfSvg.tryParse('''
+    <svg width="100" height="100">
+      <defs>
+        <linearGradient id="l">
+          <stop offset="0" stop-color="red"/>
+          <stop offset="0.5" stop-color="lime"/>
+          <stop offset="1" stop-color="blue"/>
+        </linearGradient>
+        <radialGradient id="r">
+          <stop offset="0" stop-color="red"/>
+          <stop offset="1" stop-color="blue"/>
+        </radialGradient>
+        <linearGradient id="a">
+          <stop offset="0" stop-color="red" stop-opacity="0"/>
+          <stop offset="1" stop-color="red"/>
+        </linearGradient>
+      </defs>
+      <path d="M0 0H100V30H0Z M15 5H30V20H15Z" fill-rule="evenodd" fill="url(#l)"/>
+      <rect x="10" y="30" width="80" height="40" fill="url(#r)"/>
+      <rect y="70" width="100" height="15" fill="url(#a)"/>
+      <rect x="3" y="90" width="94" height="7" stroke-width="4" fill="none" stroke="url(#l)"/>
+    </svg>''')!;
+      final doc = await PdfDocument.createNew(sourceName: 'gradients.pdf');
+      addTearDown(doc.dispose);
+      final page = await doc.editor.addPage(width: 100, height: 100);
+      await page.addObjects(svg.draw());
+      final restored = await PdfDocument.openData(await doc.encodePdf());
+      addTearDown(restored.dispose);
+      final result = restored.pages.single;
+      expect((await result.loadPageObjects()).map((o) => o.type), [5, 5, 5, 5]);
+      expect(await result.loadImages(), isEmpty);
+      final image = (await result.render())!;
+      addTearDown(image.dispose);
+      void pixel(int x, int y, int red, int green, int blue) {
+        final i = 4 * (y * image.width + x);
+        final bgr = image.pixels.sublist(i, i + 3);
+        for (var c = 0; c < 3; c++) {
+          expect(
+            bgr[c],
+            closeTo([blue, green, red][c], 20),
+            reason: '($x, $y) BGR $bgr',
+          );
+        }
+      }
+
+      pixel(2, 10, 245, 10, 0);
+      pixel(20, 10, 255, 255, 255);
+      pixel(50, 10, 0, 255, 0);
+      pixel(97, 10, 0, 15, 240);
+      pixel(50, 50, 255, 0, 0);
+      pixel(50, 68, 25, 0, 230);
+      pixel(86, 50, 25, 0, 230);
+      pixel(25, 75, 255, 191, 191);
+      pixel(75, 75, 255, 64, 64);
+      pixel(50, 90, 0, 255, 0);
+    },
+  );
+
   test('objects and Unicode comments survive encode and reopening', () async {
     final doc = await create();
     await doc.pages.first.addObjects([
@@ -321,6 +382,107 @@ void main() {
         ),
         isTrue,
       );
+    },
+  );
+
+  test(
+    'placed ink moves with its appearance and leaves no pixels after deletion',
+    () async {
+      final src = await create(width: 100, height: 100);
+      final ink = PdfAnnotationSpec(
+        type: PdfAnnotationType.ink,
+        id: 'stroke',
+        bounds: const PdfRect(20, 60, 60, 20),
+        color: const PdfRgba(255, 0, 0),
+        inkStrokes: const [
+          [PdfPoint(20, 40), PdfPoint(60, 40)],
+        ],
+        inkOutline: PdfVectorPath()..addRect(20, 20, 40, 40),
+      );
+      await src.pages.first.addObjects([PdfAddAnnotation(ink)]);
+      final dest = await create();
+      await dest.pages.first.addObjects([
+        PdfPlacePage(
+          await src.encodePdf(),
+          pageIndex: 0,
+          transform: const PdfAffineTransform(1, 0, 0, -1, 50, 100),
+        ),
+      ]);
+      Future<PdfDocument> reopen(PdfDocument doc) async {
+        final result = await PdfDocument.openData(await doc.encodePdf());
+        addTearDown(result.dispose);
+        return result;
+      }
+
+      Future<int> redCount(PdfDocument doc, int center) async {
+        final img = (await doc.pages.first.render())!;
+        try {
+          expect(img.pixels[(160 * img.width + 90) * 4], center);
+          return [
+            for (int i = 0; i < img.pixels.length; i += 4)
+              if (img.pixels[i] < 100 && img.pixels[i + 2] > 200) i,
+          ].length;
+        } finally {
+          img.dispose();
+        }
+      }
+
+      final copy = await reopen(dest);
+      final note = (await copy.pages.first.loadAnnotationDetails()).single;
+      expect(note.hasAppearance, isTrue);
+      expect(note.inkStrokes.single.first.x, 70);
+      expect(await redCount(copy, 0), 1600);
+      await copy.editor.removeAnnotation(0, 0);
+      final clean = await reopen(copy);
+      expect(await clean.pages.first.loadAnnotationDetails(), isEmpty);
+      expect(await redCount(clean, 255), 0);
+    },
+  );
+
+  test('an empty UTF-16 terminator is not an appearance', () async {
+    final doc = await create();
+    await doc.pages.first.addAnnotation(
+      PdfAnnotationSpec(
+        type: PdfAnnotationType.ink,
+        bounds: const PdfRect(20, 60, 60, 20),
+        inkStrokes: const [
+          [PdfPoint(20, 40), PdfPoint(60, 40)],
+        ],
+      ),
+    );
+    expect(
+      (await doc.pages.first.loadAnnotationDetails()).single.hasAppearance,
+      isFalse,
+    );
+  });
+
+  test(
+    'canceling a render leaves a concurrent edit and subsequent close usable',
+    () async {
+      final doc = await PdfDocument.createNew(sourceName: 'lifetime.pdf');
+      try {
+        final page = await doc.editor.addPage(width: 120, height: 120);
+        final token = page.createCancellationToken();
+        final preview = page.render(cancellationToken: token);
+        final edit = page.addObjects([
+          PdfDrawPath(
+            PdfVectorPath()..addRect(5, 5, 10, 10),
+            fill: const PdfRgba.black(),
+          ),
+        ]);
+        token.cancel();
+        (await preview)?.dispose();
+        await edit;
+        final results = await Future.wait([
+          doc.pages.single.loadPageObjects(),
+          doc.pages.single.loadPageObjects(),
+        ]);
+        for (final objects in results) {
+          expect(objects.single.type, 2);
+        }
+      } finally {
+        await doc.dispose();
+      }
     },
   );
 }

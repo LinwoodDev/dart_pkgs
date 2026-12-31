@@ -1,3 +1,10 @@
+## Unreleased
+
+* Convert SVG paths, linear and radial gradients and searchable text to PDF.
+* Target pdfrx_engine 0.11.1 and run native edits on its document-bound worker.
+* Keep vector appearances attached to placed annotations so they can be deleted.
+* Support batched annotations and filled pressure-sensitive ink outlines.
+
 ## 0.1.0
 
 * Extend existing pdfrx documents with PDFium annotation and object editing.

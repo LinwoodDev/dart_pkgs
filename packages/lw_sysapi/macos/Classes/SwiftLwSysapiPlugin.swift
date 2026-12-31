@@ -51,6 +51,12 @@ public class SwiftLwSysapiPlugin: NSObject, FlutterPlugin {
     switch call.method {
     case "getDisplayMetrics":
       result(getDisplayMetrics())
+    case "getTextOutline":
+      guard let path = systemTextOutline(call.arguments) else {
+        result(nil)
+        return
+      }
+      result(FlutterStandardTypedData(float64: path.withUnsafeBytes { Data($0) }))
     case "writeClipboard":
       guard
         let arguments = call.arguments as? [String: Any],

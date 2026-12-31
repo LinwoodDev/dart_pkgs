@@ -359,6 +359,7 @@ class PdfAnnotationDetails {
     this.flags = 0,
     this.quadPoints = const [],
     this.inkStrokes = const [],
+    this.inkWidth,
     this.replyTo,
     this.popupId,
     this.uri,
@@ -376,6 +377,7 @@ class PdfAnnotationDetails {
   final bool colorAvailable, hasAppearance;
   final List<List<PdfPoint>> quadPoints;
   final List<List<PdfPoint>> inkStrokes;
+  final double? inkWidth;
   factory PdfAnnotationDetails.fromMessage(Map<dynamic, dynamic> m) =>
       PdfAnnotationDetails(
         index: m['index'] as int,
@@ -383,7 +385,7 @@ class PdfAnnotationDetails {
         bounds: _rect(m['rect'] as List),
         id: m['id'] as String?,
         flags: m['flags'] as int? ?? 0,
-        color: PdfRgba.fromValues(m['color'] as List? ?? [255, 255, 0, 255]),
+        color: _annotationColor(m),
         metadata: PdfAnnotation(
           title: m['title'] as String?,
           content: m['content'] as String?,
@@ -395,12 +397,28 @@ class PdfAnnotationDetails {
         ),
         quadPoints: _points(m['quads']),
         inkStrokes: _points(m['ink']),
+        inkWidth: (m['inkWidth'] as num?)?.toDouble(),
         replyTo: m['replyTo'] as String?,
         popupId: m['popupId'] as String?,
         uri: m['uri'] as String?,
         colorAvailable: m['colorAvailable'] as bool? ?? true,
         hasAppearance: m['hasAppearance'] as bool? ?? false,
       );
+}
+
+// PDFium hides /C when an appearance exists. Read our note icon's fill
+// without changing the open document or interpreting an arbitrary stream.
+PdfRgba _annotationColor(Map<dynamic, dynamic> m) {
+  if (m['subtype'] == 1 && m['colorAvailable'] == false) {
+    final match = RegExp(r'q ([0-9.]+) ([0-9.]+) ([0-9.]+) rg 0 G 0.06 w ')
+        .firstMatch(m['appearance'] as String? ?? '');
+    if (match != null) {
+      int channel(int i) =>
+          ((double.tryParse(match[i]!) ?? 0).clamp(0, 1) * 255).round();
+      return PdfRgba(channel(1), channel(2), channel(3));
+    }
+  }
+  return PdfRgba.fromValues(m['color'] as List? ?? [255, 255, 0, 255]);
 }
 
 PdfRect _rect(List v) => PdfRect(
@@ -443,7 +461,9 @@ class PdfAnnotationSpec {
     this.flags = 4,
     this.quadPoints = const [],
     this.inkStrokes = const [],
+    this.inkWidth,
     this.inkOutline,
+    this.commentIcon = false,
     this.uri,
   }) : id = id ?? _newId();
   final PdfAnnotationType type;
@@ -453,9 +473,23 @@ class PdfAnnotationSpec {
   final int flags;
   final List<List<PdfPoint>> quadPoints, inkStrokes;
 
+  /// Nominal width in PDF points for editors that regenerate the appearance.
+  final double? inkWidth;
+
   /// Optional opaque, filled ink outline in raw page coordinates. This is
   /// attached to the annotation, so deleting the stroke removes both.
   final PdfVectorPath? inkOutline;
+
+  /// Use a self-contained speech bubble instead of the viewer's yellow icon.
+  final bool commentIcon;
+  String _commentAppearance() {
+    String n(num v) => v.toStringAsFixed(6);
+    final rgb = color.values.take(3).map((v) => n(v / 255)).join(' ');
+    return 'q ${n(bounds.width)} 0 0 ${n(bounds.height)} ${n(bounds.left)} ${n(bounds.bottom)} cm '
+        'q $rgb rg 0 G 0.06 w 1 j 0.06 0.93 m 0.94 0.93 l 0.94 0.26 l '
+        '0.48 0.26 l 0.20 0.05 l 0.20 0.26 l 0.06 0.26 l h B '
+        '0.2 0.71 m 0.8 0.71 l 0.2 0.49 m 0.65 0.49 l S Q Q';
+  }
 
   String _appearance(PdfVectorPath outline) {
     if (type != PdfAnnotationType.ink ||
@@ -498,7 +532,11 @@ class PdfAnnotationSpec {
     'color': color.values,
     'flags': flags,
     'quads': quadPoints.map((q) => q.map((p) => [p.x, p.y]).toList()).toList(),
-    if (inkOutline != null) 'appearance': _appearance(inkOutline!),
+    if (commentIcon && type == PdfAnnotationType.text)
+      'appearance': _commentAppearance()
+    else if (inkOutline != null)
+      'appearance': _appearance(inkOutline!),
+    if (type == PdfAnnotationType.ink && inkWidth != null) 'inkWidth': inkWidth,
     'ink': inkStrokes.map((s) => s.map((p) => [p.x, p.y]).toList()).toList(),
     'uri': uri,
     'modified': PdfDateTime.fromDateTime(DateTime.now().toUtc()).pdfDateString,
@@ -511,10 +549,11 @@ class PdfAnnotationSpec {
         title: m['title'] as String? ?? '',
         subject: m['subject'] as String? ?? '',
         id: m['id'] as String?,
-        color: PdfRgba.fromValues(m['color'] as List? ?? [255, 255, 0, 255]),
+        color: _annotationColor(m),
         flags: m['flags'] as int? ?? 4,
         quadPoints: _points(m['quads']),
         inkStrokes: _points(m['ink']),
+        inkWidth: (m['inkWidth'] as num?)?.toDouble(),
         uri: m['uri'] as String?,
       );
   static String _newId() {

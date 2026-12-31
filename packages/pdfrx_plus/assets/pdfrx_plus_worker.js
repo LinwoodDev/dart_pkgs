@@ -1,6 +1,6 @@
 /* pdfrx_plus: small addon to pdfrx's existing PDFium worker, protocol v1. */
 (() => {
-  if (typeof Pdfium === 'undefined' || typeof functions === 'undefined' || typeof disposers === 'undefined') {
+  if (typeof Pdfium === 'undefined' || typeof functions === 'undefined' || typeof documentLifetimes === 'undefined') {
     throw new Error('Incompatible pdfrx worker: pdfrx_plus requires the pdfrx 3.9.x worker protocol');
   }
   const supportedAnnotations = new Set([1, 2, 3, 5, 6, 9, 10, 11, 12, 15]);
@@ -39,7 +39,9 @@
     const f32 = (p, n) => new Float32Array(Pdfium.memory.buffer, p, n);
     const u32 = (p, n) => new Uint32Array(Pdfium.memory.buffer, p, n);
     const check = (ok, action) => { if (!ok) throw new Error(`${action} failed (PDFium ${api.FPDF_GetLastError()})`); };
-    const doc = request.handle;
+    // PDFium can reuse a closed handle while another document is opening.
+    const documents = [...documentLifetimes.values()].filter(d => !d.closing);
+    const doc = documents.find(d => d.documentId === request.handle)?.docHandle;
     function geometry(page) {
       const p = alloc(16);
       check(api.FPDF_GetPageBoundingBox(page, p), 'Page box');
@@ -68,12 +70,12 @@
           check(api.FPDFAnnot_GetRect(annot, r), 'Annotation rectangle');
           const apSize = api.FPDFAnnot_GetAP(annot,0,0,0);
           let appearance;
-          if (sourceDoc !== doc && apSize > 2) {
+          if (apSize > 2 && (sourceDoc !== doc || (api.FPDFAnnot_GetSubtype(annot) === 1 && apSize <= 2048))) {
             // Recover /C only on the private placement copy.
             const p = alloc(apSize);
             check(api.FPDFAnnot_GetAP(annot,0,p,apSize) === apSize,'Read annotation appearance');
             appearance = new TextDecoder('utf-16le').decode(new Uint8Array(Pdfium.memory.buffer,p,apSize-2));
-            check(api.FPDFAnnot_SetAP(annot,0,0),'Read annotation color');
+            if (sourceDoc !== doc) check(api.FPDFAnnot_SetAP(annot,0,0),'Read annotation color');
           }
           const hasColor = api.FPDFAnnot_GetColor(annot, 0, color, color+4, color+8, color+12);
           const quads = [], ink = [];
@@ -98,7 +100,10 @@
               uri = new TextDecoder().decode(new Uint8Array(Pdfium.memory.buffer, p, Math.max(0,size-1)));
             }
           }
-          result.push({index:i, subtype:api.FPDFAnnot_GetSubtype(annot), rect:Array.from(f32(r,4)),
+          const border = alloc(12);
+          const inkWidth = ink.length && api.FPDFAnnot_GetBorder(annot,border,border+4,border+8)
+            ? f32(border,3)[2] : null;
+          result.push({index:i, subtype:api.FPDFAnnot_GetSubtype(annot), rect:Array.from(f32(r,4)),inkWidth,
             color:hasColor?Array.from(u32(color,4)):[255,255,0,255], flags:api.FPDFAnnot_GetFlags(annot),
             colorAvailable:!!hasColor,hasAppearance:apSize>2,appearance,
             quads, ink, id:string(annot,'NM'), title:string(annot,'T'), content:string(annot,'Contents'),
@@ -151,6 +156,7 @@
         const r = alloc(16); f32(r,4).set(m.rect); check(api.FPDFAnnot_SetRect(annot,r),'Annotation rectangle');
         if(!preserveAppearance) {
           api.FPDFAnnot_SetAP(annot,0,0);
+          if(m.inkWidth!=null)check(api.FPDFAnnot_SetBorder(annot,0,0,m.inkWidth),'Ink width');
           check(api.FPDFAnnot_SetColor(annot,0,...m.color),'Annotation color');
         }
         check(api.FPDFAnnot_SetFlags(annot,m.flags ?? 4),'Annotation flags');
@@ -215,6 +221,7 @@
         } finally { api.FPDF_CloseXObject(xobject); }
         for (const a of copied) {
           if (a.subtype===16) continue;
+          if(a.inkWidth!=null)a.inkWidth*=Math.sqrt(Math.abs(matrix[0]*matrix[3]-matrix[1]*matrix[2]));
           writeAnnotation(page,{...a,rect:transformedRect(matrix,a.rect),
             quads:a.quads.map(q=>q.map(p=>point(matrix,p))),ink:a.ink.map(s=>s.map(p=>point(matrix,p)))});
         }
@@ -284,8 +291,8 @@
         }
         return {protocol:1};
       }
-      if(request.action==='handles')return Object.keys(disposers).map(Number);
-      if(!Object.hasOwn(disposers,doc))throw new Error('PDF document is disposed');
+      if(request.action==='handles')return documents.map(d => d.documentId);
+      if(doc == null)throw new Error('PDF document is disposed');
       if(request.action==='addPage') {
         page=api.FPDFPage_New(doc,api.FPDF_GetPageCount(doc),request.width,request.height);check(page,'Create page');
         check(api.FPDFPage_GenerateContent(page),'Generate page');return {};

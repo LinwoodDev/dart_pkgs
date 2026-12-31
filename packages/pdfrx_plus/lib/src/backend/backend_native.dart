@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -194,7 +195,10 @@ class _NativeContext {
         check(api.FPDFAnnot_GetRect(annot, r) != 0, 'Annotation rectangle');
         final appearanceSize = api.FPDFAnnot_GetAP(annot, 0, nullptr, 0);
         String? appearance;
-        if (sourceDoc != null && appearanceSize > 2) {
+        if (appearanceSize > 2 &&
+            (sourceDoc != null ||
+                (api.FPDFAnnot_GetSubtype(annot) == 1 &&
+                    appearanceSize <= 2048))) {
           // Only the disposable placement copy may be changed to recover /C.
           final buffer = arena<UnsignedShort>((appearanceSize + 1) ~/ 2);
           check(
@@ -203,10 +207,12 @@ class _NativeContext {
             'Read annotation appearance',
           );
           appearance = buffer.cast<Utf16>().toDartString();
-          check(
-            api.FPDFAnnot_SetAP(annot, 0, nullptr) != 0,
-            'Read annotation color',
-          );
+          if (sourceDoc != null) {
+            check(
+              api.FPDFAnnot_SetAP(annot, 0, nullptr) != 0,
+              'Read annotation color',
+            );
+          }
         }
         final color = arena<UnsignedInt>(4);
         final hasColor =
@@ -232,6 +238,10 @@ class _NativeContext {
           }
         }
         final ink = <List<List<double>>>[];
+        final border = arena<Float>(3);
+        final hasWidth =
+            api.FPDFAnnot_GetSubtype(annot) == 15 &&
+            api.FPDFAnnot_GetBorder(annot, border, border + 1, border + 2) != 0;
         for (var s = 0; s < api.FPDFAnnot_GetInkListCount(annot); s++) {
           final count = api.FPDFAnnot_GetInkListPath(annot, s, nullptr, 0);
           final points = arena<f.FS_POINTF>(count);
@@ -272,6 +282,7 @@ class _NativeContext {
           'flags': api.FPDFAnnot_GetFlags(annot),
           'quads': quads,
           'ink': ink,
+          if (hasWidth) 'inkWidth': border[2],
           'id': string(annot, 'NM'),
           'title': string(annot, 'T'),
           'content': string(annot, 'Contents'),
@@ -591,6 +602,12 @@ class _NativeContext {
       if (!preserveAppearance) api.FPDFAnnot_SetAP(annot, 0, nullptr);
       final color = m['color'] as List;
       if (!preserveAppearance) {
+        if (m['inkWidth'] case final num width) {
+          check(
+            api.FPDFAnnot_SetBorder(annot, 0, 0, width.toDouble()) != 0,
+            'Ink width',
+          );
+        }
         check(
           api.FPDFAnnot_SetColor(
                 annot,
@@ -786,6 +803,10 @@ class _NativeContext {
           final bounds = matrix.transformRect(spec.bounds);
           final transformed = {
             ...annotation,
+            if (spec.inkWidth case final width?)
+              'inkWidth':
+                  width *
+                  math.sqrt((matrix.a * matrix.d - matrix.b * matrix.c).abs()),
             'rect': [bounds.left, bounds.top, bounds.right, bounds.bottom],
             'quads': spec.quadPoints
                 .map((q) => q.map(matrix.apply).map((p) => [p.x, p.y]).toList())

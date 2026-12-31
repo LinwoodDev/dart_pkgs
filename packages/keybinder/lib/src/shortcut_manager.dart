@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -27,6 +28,9 @@ class Keybinder with ChangeNotifier {
   final Map<String, ShortcutDefinition> _definitionsById = {};
   final Map<String, ShortcutActivator> _activators = {};
   final KeybinderStore? _store;
+
+  /// Save and export only bindings that differ from their defaults.
+  final bool overridesOnly;
   late final Future<void> _ready;
 
   /// Creates a Keybinder with a list of shortcut definitions.
@@ -36,6 +40,7 @@ class Keybinder with ChangeNotifier {
   Keybinder({
     required List<ShortcutDefinition> definitions,
     KeybinderStore? store,
+    this.overridesOnly = false,
   }) : _store = store {
     for (final def in definitions) {
       if (_definitionsById.containsKey(def.id)) {
@@ -127,20 +132,45 @@ class Keybinder with ChangeNotifier {
     await _save();
   }
 
-  // --- Persistence Logic ---
+  /// Serialize the current shortcuts in the same format as [KeybinderStore].
+  Map<String, Object> exportBindings() {
+    final bindings = <String, Object>{};
+    for (final MapEntry(key: id, value: activator) in _activators.entries) {
+      if (activator is! SingleActivator) continue;
+      final data = _singleActivatorToJson(activator);
+      final original = _definitionsById[id]!.defaultActivator;
+      if (overridesOnly &&
+          original is SingleActivator &&
+          mapEquals(data, _singleActivatorToJson(original))) {
+        continue;
+      }
+      bindings[id] = data;
+    }
+    return bindings;
+  }
+
+  /// Replace all bindings at once. Omitted shortcuts revert to their defaults.
+  /// Unknown IDs are ignored so a file can be shared across versions.
+  Future<void> importBindings(Map<String, dynamic> bindings) async {
+    await ready;
+    final next = <String, ShortcutActivator>{};
+    for (final def in definitions) {
+      final id = def.id;
+      if (!bindings.containsKey(id)) {
+        next[id] = def.defaultActivator;
+        continue;
+      }
+      final activator = _readSingleActivator(bindings[id]);
+      if (activator == null) throw FormatException('Invalid shortcut for $id');
+      next[id] = activator;
+    }
+    _activators.addAll(next);
+    notifyListeners();
+    await _save();
+  }
 
   Future<void> _save() async {
-    if (_store == null) return;
-
-    final jsonMap = <String, Object>{};
-
-    _activators.forEach((id, activator) {
-      if (activator is SingleActivator) {
-        jsonMap[id] = _singleActivatorToJson(activator);
-      }
-    });
-
-    await _store.save(jsonEncode(jsonMap));
+    if (_store != null) await _store.save(jsonEncode(exportBindings()));
   }
 
   Future<void> _load() async {
@@ -201,6 +231,9 @@ class Keybinder with ChangeNotifier {
       return null;
     }
 
+    for (final key in const ['control', 'shift', 'alt', 'meta']) {
+      if (json.containsKey(key) && json[key] is! bool) return null;
+    }
     bool readModifier(String key) => json[key] == true;
 
     return SingleActivator(

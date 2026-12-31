@@ -74,6 +74,60 @@ void main() {
     });
   });
 
+  test(
+    'imports overrides in one update, resetting only missing bindings',
+    () async {
+      final store = _MemoryStore(null);
+      final binder = Keybinder(
+        definitions: _definitions,
+        store: store,
+        overridesOnly: true,
+      );
+      await binder.ready;
+      await binder.updateBinding(
+        'save',
+        const SingleActivator(LogicalKeyboardKey.keyD, control: true),
+      );
+      final exported = binder.exportBindings();
+      expect(exported.keys, ['save']);
+      await binder.updateBinding(
+        'open',
+        const SingleActivator(LogicalKeyboardKey.keyA),
+      );
+      var changes = 0;
+      binder.addListener(() => changes++);
+      await binder.importBindings({...exported, 'unknown': {}});
+      expect(changes, 1);
+      expect(jsonDecode(store.saved!), exported);
+      expectSingleActivator(
+        binder.getActivator('open'),
+        LogicalKeyboardKey.keyO,
+      );
+      await binder.importBindings({});
+      expect(binder.exportBindings(), isEmpty);
+    },
+  );
+
+  test(
+    'rejects invalid imports without applying earlier valid bindings',
+    () async {
+      final store = _MemoryStore(null);
+      final binder = Keybinder(definitions: _definitions, store: store);
+      await binder.ready;
+      final original = binder.exportBindings();
+      expect(original.keys, ['save', 'open']);
+      await expectLater(
+        binder.importBindings({
+          'save': {'keyId': LogicalKeyboardKey.keyD.keyId},
+          'open': {'keyId': LogicalKeyboardKey.keyO.keyId, 'shift': 1},
+        }),
+        throwsFormatException,
+      );
+      expect(binder.exportBindings(), original);
+      expect(store.saved, isNull);
+    },
+  );
+
   test('reports unknown shortcut ids explicitly', () async {
     final keybinder = Keybinder(definitions: _definitions);
 

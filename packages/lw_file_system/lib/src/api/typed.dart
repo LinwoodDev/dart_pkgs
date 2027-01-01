@@ -317,16 +317,33 @@ class TypedKeyFileSystem<T> extends TypedFileSystem<T>
   @override
   Future<bool> hasKey(String key) => fileSystem.hasKey(key);
 
+  /// For an uncached remote key, [createOnly] preserves any existing server
+  /// value without renaming the key like [createFile] would.
   @override
-  Future<void> updateFile(String key, T data) =>
-      fileSystem.updateFile(key, onEncode(data));
+  Future<void> updateFile(String key, T data, {bool createOnly = false}) {
+    if (!createOnly) return fileSystem.updateFile(key, onEncode(data));
+    final remote = remoteSystem;
+    if (remote == null) {
+      throw UnsupportedError('Conditional uploads require remote storage');
+    }
+    return remote.updateFile(
+      normalizePath(key) + config.keySuffix,
+      onEncode(data),
+      createOnly: true,
+    );
+  }
 
   @override
   Future<String> createFile(String key, T data) =>
       super.createFile(key, onCreate?.call(data) ?? data);
 
   @override
-  FutureOr<bool> isInitialized() => fileSystem.isInitialized();
+  FutureOr<bool> isInitialized() {
+    // Remote key stores create directories on demand. With no defaults to
+    // install, reads and queued writes must also work without a connection.
+    if (!hasDefault() && remoteSystem != null) return true;
+    return fileSystem.isInitialized();
+  }
 
   @override
   Future<void> runInitialize() => fileSystem.runInitialize();

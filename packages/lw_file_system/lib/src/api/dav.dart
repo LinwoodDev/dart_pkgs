@@ -38,10 +38,19 @@ Future<void> _checkDavWrite(
   String path,
   Set<int> accepted,
 ) async {
-  final status = response.statusCode;
   await response.drain<void>();
-  if (accepted.contains(status)) return;
-  throw NetworkException(
+  if (!accepted.contains(response.statusCode)) {
+    throw _davWriteException(response, method, path);
+  }
+}
+
+NetworkException _davWriteException(
+  HttpClientResponse response,
+  String method,
+  String path,
+) {
+  final status = response.statusCode;
+  return NetworkException(
     '$method $path failed: $status ${response.reasonPhrase}',
     type: switch (status) {
       HttpStatus.unauthorized ||
@@ -338,21 +347,29 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     path: path.isEmpty ? const [] : path.split('/'),
   );
 
-  // A 409 may mean a missing parent. Repair it once per level, then surface
-  // any remaining conflict instead of recursing on the same path.
+  // Some servers return 404 instead of 409 for a missing parent. A MOVE
+  // can also fail because its source is missing, so leave that 404 intact.
   Future<HttpClientResponse> _writeWithParents(
+    String method,
     String destination,
-    Future<HttpClientResponse> Function() send,
+    Future<HttpClientResponse> Function(String method) send,
   ) async {
-    final response = await send();
-    if (response.statusCode != HttpStatus.conflict) return response;
+    final response = await send(method);
+    final notFound =
+        response.statusCode == HttpStatus.notFound && method != 'MOVE';
+    if (!notFound && response.statusCode != HttpStatus.conflict) {
+      return response;
+    }
     final parent = p.url.dirname(destination);
     if (parent == '.' || parent == '/' || parent == destination) {
       return response;
     }
     await response.drain<void>();
+    if (notFound && await _directoryExists(parent)) {
+      throw _davWriteException(response, method, destination);
+    }
     await _createRemoteDirectory(parent);
-    return send();
+    return send(method);
   }
 
   @override
@@ -362,8 +379,9 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
   Future<void> _createRemoteDirectory(String path) async {
     final uri = storage.buildUri(path: path.split('/'));
     final response = await _writeWithParents(
+      'MKCOL',
       path,
-      () => createUriRequest(uri, method: 'MKCOL'),
+      (method) => createUriRequest(uri, method: method),
     );
     if (response.statusCode != HttpStatus.methodNotAllowed) {
       return _checkDavWrite(response, 'MKCOL', path, const {
@@ -373,18 +391,33 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     // A mapped URI may also be a regular file. Only a collection makes this
     // request idempotent.
     await response.drain<void>();
+    if (!await _directoryExists(path)) {
+      throw FileSystemException(
+        'Cannot confirm existing WebDAV directory',
+        path,
+      );
+    }
+  }
+
+  Future<bool> _directoryExists(String path) async {
+    final uri = storage.buildUri(path: path.split('/'));
     final existing = await createUriRequest(
       uri,
       method: 'PROPFIND',
       headers: const {'Depth': '0'},
     );
+    if (existing.statusCode == HttpStatus.notFound) {
+      await existing.drain<void>();
+      return false;
+    }
     if (existing.statusCode != HttpStatus.multiStatus) {
-      return _checkDavWrite(existing, 'PROPFIND', path, const {});
+      await existing.drain<void>();
+      throw _davWriteException(existing, 'PROPFIND', path);
     }
     final xml = _parseDavMultiStatus(await getBodyString(existing), path);
-    final entry = xml == null
-        ? null
-        : _matchingDavResponse(_readDavResponses(xml), uri.path);
+    if (xml == null) return false;
+    final entry = _matchingDavResponse(_readDavResponses(xml), uri.path);
+    if (entry?.isNotFound == true) return false;
     if (entry == null ||
         !entry.isSuccessful ||
         !_DavMetadata.fromProps(entry.successfulProps).isCollection) {
@@ -393,6 +426,7 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
         path,
       );
     }
+    return true;
   }
 
   @override
@@ -405,10 +439,11 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     final destination = _fullPath(newPath);
     final target = storage.buildUri(path: destination.split('/'));
     final response = await _writeWithParents(
+      'MOVE',
       destination,
-      () => createUriRequest(
+      (method) => createUriRequest(
         source,
-        method: 'MOVE',
+        method: method,
         headers: {'Destination': target.toString(), 'Overwrite': 'F'},
       ),
     );
@@ -480,81 +515,9 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
         }
       }
     }
-    var response = await createRequest(
-      path.split('/'),
-      method: 'PROPFIND',
-      headers: {'Depth': '1'},
-    );
-
-    if (response == null) {
-      throw FileSystemException('Failed to read asset: Request failed', path);
-    }
-
-    final fileName = storage
-        .buildVariantUri(
-          path: path.split('/'),
-          variant: config.currentPathVariant,
-        )
-        ?.path;
-    final rootDirectory = storage.buildVariantUri(
-      variant: config.currentPathVariant,
-    );
-
-    if (response.statusCode == HttpStatus.notFound) {
-      if (path.isEmpty) {
-        await response.drain<void>();
-        await createRemoteDirectory(path);
-        response = await createRequest(
-          path.split('/'),
-          method: 'PROPFIND',
-          headers: {'Depth': '1'},
-        );
-        if (response == null) {
-          throw FileSystemException(
-            'Failed to read asset after creating it',
-            path,
-          );
-        }
-      } else {
-        await response.drain<void>();
-        return null;
-      }
-    }
-    if (response.statusCode != HttpStatus.multiStatus ||
-        fileName == null ||
-        rootDirectory == null) {
-      await _throwDavRequestException('Failed to read asset', path, response);
-    }
-    final content = await getBodyString(response);
-    // Some SabreDAV servers start a 207 response before discovering an error,
-    // then append a second XML document. The status alone is therefore not
-    // enough to establish success.
-    final xml = _parseDavMultiStatus(content, path);
-    if (xml == null) return null;
-    final davResponses = _readDavResponses(xml);
-    final currentResponse = _matchingDavResponse(davResponses, fileName);
-
-    if (currentResponse == null) {
-      throw FileSystemException(
-        'WebDAV response did not contain the requested asset',
-        path,
-      );
-    }
-
-    if (currentResponse.isNotFound) return null;
-    if (!currentResponse.isSuccessful) {
-      throw FileSystemException('WebDAV returned an error response', path);
-    }
-
-    if (currentResponse.successfulProps.isEmpty) {
-      throw FileSystemException(
-        'WebDAV response did not contain successful properties',
-        path,
-      );
-    }
-
-    final currentMeta = _DavMetadata.fromProps(currentResponse.successfulProps);
-
+    final properties = await _readProperties(path, depth: 1);
+    if (properties == null) return null;
+    final currentMeta = properties.metadata;
     if (!currentMeta.isCollection &&
         _matchesDavMetadata(
           currentMeta,
@@ -565,9 +528,14 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     }
 
     if (currentMeta.isCollection) {
+      final rootDirectory = storage.buildVariantUri(
+        variant: config.currentPathVariant,
+      );
+      if (rootDirectory == null) return null;
+      final fileName = properties.name;
       final collectionPath = fileName.endsWith('/') ? fileName : '$fileName/';
       final assets = await Future.wait(
-        davResponses
+        properties.responses
             .where(
               (item) =>
                   item.isSuccessful &&
@@ -633,7 +601,7 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
         size: currentMeta.size,
       );
     }
-    response = await createRequest(
+    final response = await createRequest(
       path.split('/'),
       method: 'GET',
       timeout: RemoteFileSystem.transferTimeout,
@@ -659,47 +627,71 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
   }
 
   @override
-  Future<DateTime?> getRemoteFileModified(String path) async {
-    path = _normalizePath(path);
-    final response = await createRequest(
-      path.split('/'),
-      method: 'PROPFIND',
-      headers: {'Depth': '0'},
+  Future<DateTime?> getRemoteFileModified(String path) async =>
+      (await getRemoteMetadata(path)).modified;
+
+  @override
+  Future<({bool isDirectory, DateTime? modified})> getRemoteMetadata(
+    String path,
+  ) async {
+    final properties = await _readProperties(_normalizePath(path), depth: 0);
+    return (
+      isDirectory: properties?.metadata.isCollection ?? false,
+      modified: properties?.metadata.lastModified,
     );
-    if (response == null) return null;
+  }
+
+  Future<({_DavMetadata metadata, List<_DavResponse> responses, String name})?>
+  _readProperties(String path, {required int depth}) async {
+    final fullPath = _fullPath(path);
+    final uri = storage.buildUri(path: fullPath.split('/'));
+    Future<HttpClientResponse> request() =>
+        createUriRequest(uri, method: 'PROPFIND', headers: {'Depth': '$depth'});
+
+    var response = await request();
     if (response.statusCode == HttpStatus.notFound) {
       await response.drain<void>();
-      return null;
+      // Only a configured storage root can be created by a read.
+      if (path.isNotEmpty || _normalizePath(fullPath).isEmpty) return null;
+      await _createRemoteDirectory(fullPath);
+      response = await request();
     }
     if (response.statusCode != HttpStatus.multiStatus) {
-      await _throwDavRequestException(
-        'Failed to read asset metadata',
-        path,
-        response,
-      );
+      await _throwDavRequestException('Failed to read asset', path, response);
     }
-    final body = await getBodyString(response);
-    final xml = _parseDavMultiStatus(body, path);
+    final content = await getBodyString(response);
+    // Some SabreDAV servers start a 207 response before discovering an error,
+    // then append a second XML document. The status alone is therefore not
+    // enough to establish success.
+    final xml = _parseDavMultiStatus(content, path);
     if (xml == null) return null;
-    final fileName = storage
-        .buildVariantUri(
-          path: path.split('/'),
-          variant: config.currentPathVariant,
-        )
-        ?.path;
-    if (fileName == null) return null;
-    final current = _matchingDavResponse(_readDavResponses(xml), fileName);
-    if (current == null) {
+    final davResponses = _readDavResponses(xml);
+    final currentResponse = _matchingDavResponse(davResponses, uri.path);
+
+    if (currentResponse == null) {
       throw FileSystemException(
         'WebDAV response did not contain the requested asset',
         path,
       );
     }
-    if (current.isNotFound) return null;
-    if (!current.isSuccessful) {
+
+    if (currentResponse.isNotFound) return null;
+    if (!currentResponse.isSuccessful) {
       throw FileSystemException('WebDAV returned an error response', path);
     }
-    return _DavMetadata.fromProps(current.successfulProps).lastModified;
+
+    if (currentResponse.successfulProps.isEmpty) {
+      throw FileSystemException(
+        'WebDAV response did not contain successful properties',
+        path,
+      );
+    }
+
+    return (
+      metadata: _DavMetadata.fromProps(currentResponse.successfulProps),
+      responses: davResponses,
+      name: uri.path,
+    );
   }
 
   @override
@@ -774,10 +766,11 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     final destination = _fullPath(_normalizePath(path));
     final uri = storage.buildUri(path: destination.split('/'));
     final response = await _writeWithParents(
+      'PUT',
       destination,
-      () => createUriRequest(
+      (method) => createUriRequest(
         uri,
-        method: 'PUT',
+        method: method,
         headers: create ? const {HttpHeaders.ifNoneMatchHeader: '*'} : null,
         bodyBytes: data,
         timeout: RemoteFileSystem.transferTimeout,

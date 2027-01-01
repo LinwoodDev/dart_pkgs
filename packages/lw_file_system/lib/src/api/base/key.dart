@@ -208,19 +208,8 @@ class KeyDirectoryFileSystem extends KeyFileSystem {
   }
 
   @override
-  Future<void> updateFile(String key, Uint8List data) async {
-    key = normalizePath(key);
-    final parent = key.substring(0, key.lastIndexOf('/'));
-    if ((await fileSystem.getAsset(
-          parent,
-          listLevel: noListLevel,
-          readData: false,
-        ))
-        is! RawFileSystemDirectory) {
-      await fileSystem.createDirectory(parent);
-    }
-    return fileSystem.updateFile(key + config.keySuffix, data);
-  }
+  Future<void> updateFile(String key, Uint8List data) =>
+      fileSystem.updateFile(normalizePath(key) + config.keySuffix, data);
 
   @override
   FutureOr<bool> isInitialized() => fileSystem.isInitialized();

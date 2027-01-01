@@ -34,10 +34,20 @@ class FileSystemConfig {
   final String storeName, variant;
   final String? cacheVariant, pathVariant, dataStoreName, defaultStorageKey;
   final GetDirectoryCallback getDirectory;
+
+  /// Isolate the cache by account and remote destination when the directory
+  /// callback can return the same path for different connections.
+  final bool scopeRemoteCache;
   final OnUpgradeNeededFunction? onDatabaseUpgrade;
   final String database;
   final int databaseVersion;
   final String keySuffix;
+
+  /// Import outstanding uploads from this variant's old journal at the
+  /// connection root into a dedicated directory, without overwriting files.
+  /// All operations must belong to this variant. Moves are unsupported.
+  final ({String directory, bool Function(SyncOperation) accepts})?
+  migrateFromRemoteRoot;
 
   static String unnamedStatic() => 'Unnamed';
   static String unnamedDate() {
@@ -49,6 +59,7 @@ class FileSystemConfig {
     this.passwordStorage,
     required this.storeName,
     required this.getDirectory,
+    this.scopeRemoteCache = false,
     this.getUnnamed = FileSystemConfig.unnamedDate,
     this.dataStoreName,
     this.onDatabaseUpgrade,
@@ -59,6 +70,7 @@ class FileSystemConfig {
     required this.database,
     required this.databaseVersion,
     this.keySuffix = '',
+    this.migrateFromRemoteRoot,
   });
 
   String get currentDataStoreName => dataStoreName ?? '$storeName-data';

@@ -8,11 +8,16 @@ class SyncFile {
   static const Duration _modifiedTolerance = Duration(seconds: 2);
 
   final bool isDirectory;
+
+  /// Only set when the server confirmed a collection. Its contents are
+  /// synchronized individually, even when it has no modification date.
+  final bool? directoryCached;
   final AssetLocation location;
   final DateTime? localLastModified, syncedLastModified, remoteLastModified;
 
   const SyncFile({
     required this.isDirectory,
+    this.directoryCached,
     required this.location,
     required this.localLastModified,
     required this.syncedLastModified,
@@ -67,6 +72,9 @@ class SyncFile {
     bool sameModified(DateTime value, DateTime other) =>
         value.difference(other).abs() <= _modifiedTolerance;
 
+    if (directoryCached case final cached?) {
+      return cached ? FileSyncStatus.synced : FileSyncStatus.remoteLatest;
+    }
     if (remoteLastModified == null) {
       return FileSyncStatus.offline;
     }
@@ -150,6 +158,7 @@ class SyncFile {
   }) {
     return SyncFile(
       isDirectory: isDirectory ?? this.isDirectory,
+      directoryCached: directoryCached,
       location: location ?? this.location,
       localLastModified: localLastModified ?? this.localLastModified,
       syncedLastModified: syncedLastModified ?? this.syncedLastModified,

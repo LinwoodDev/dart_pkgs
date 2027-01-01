@@ -166,6 +166,29 @@ void main() {
       },
     );
 
+    test('resolving a stale conflict preserves a newer offline edit', () async {
+      const path = '/projects/archive/2026/notes.bfly';
+      fileSystem.remoteModified = DateTime(2026, 4, 28, 12);
+      await fileSystem.cacheContent(
+        path,
+        Uint8List.fromList([1]),
+        modified: DateTime(2026, 4, 28, 13),
+      );
+      await fileSystem.fullSync(paths: [path]);
+      expect(fileSystem.pendingConflicts.single.localData, [1]);
+      fileSystem.setOnlineStatus(false);
+      await fileSystem.updateFile(path, Uint8List.fromList([2]));
+      await expectLater(
+        fileSystem.resolveConflict(path, ConflictResolution.keepRemote),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect((await fileSystem.operationsStream.first).single.path, path);
+      expect(fileSystem.hasConflicts, isTrue);
+      expect(await File(await fileSystem.getAbsolutePath(path)).readAsBytes(), [
+        2,
+      ]);
+    });
+
     test('uses cached directories immediately after going offline', () async {
       await fileSystem.cacheContent(
         'projects/cached.bfly',

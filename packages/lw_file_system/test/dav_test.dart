@@ -25,6 +25,7 @@ void main() {
 
   DavRemoteDirectoryFileSystem createFileSystem({
     String? password,
+    DateTime? lastSynced,
     Map<String, String> paths = const {},
     String variant = '',
   }) {
@@ -33,6 +34,7 @@ void main() {
       username: 'test',
       url: 'http://${server.address.host}:${server.port}',
       paths: paths,
+      lastSynced: lastSynced,
     );
     final passwordStorage = InMemoryPasswordStorage();
     if (password != null) passwordStorage.write(storage, password);
@@ -48,6 +50,75 @@ void main() {
       ),
     );
   }
+
+  test(
+    'a delayed PUT reconciles dates only for identical WebDAV bytes',
+    () async {
+      const path = '/note';
+      final edit = DateTime.utc(2025, 1, 1, 10, 5);
+      var modified = DateTime.utc(2025, 1, 1, 10, 10);
+      var content = 'before';
+      final handling = server.forEach((request) async {
+        methods.add(request.method);
+        final response = request.response;
+        switch (request.method) {
+          case 'PROPFIND':
+            response.statusCode = HttpStatus.multiStatus;
+            response.write(
+              '<d:multistatus xmlns:d="DAV:"><d:response><d:href>$path</d:href>'
+              '<d:propstat><d:prop><d:resourcetype/><d:getlastmodified>'
+              '${HttpDate.format(modified)}</d:getlastmodified></d:prop>'
+              '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>',
+            );
+          case 'PUT':
+            content = await utf8.decoder.bind(request).join();
+            response.statusCode = HttpStatus.noContent;
+          case 'GET':
+            final since = request.headers.value(
+              HttpHeaders.ifModifiedSinceHeader,
+            );
+            if (since != null && !modified.isAfter(HttpDate.parse(since))) {
+              response.statusCode = HttpStatus.notModified;
+            } else {
+              response.write(content);
+            }
+        }
+        await response.close();
+      });
+      final offline = createFileSystem()..setOnlineStatus(false);
+      await offline.updateFile(path, utf8.encode('local'));
+      final file = File(await offline.getAbsolutePath(path));
+      await file.setLastModified(edit);
+      final client = createFileSystem(lastSynced: DateTime.utc(2025, 1, 1, 10));
+      for (var i = 0; i < 2; i++) {
+        final result = await client.fullSync(paths: [path]);
+        expect(result.isFullySuccessful, isTrue);
+        expect(client.pendingConflicts, isEmpty);
+        expect((await client.getSyncFile(path)).status, FileSyncStatus.synced);
+        expect(await file.lastModified(), modified.toLocal());
+      }
+      expect(content, 'local');
+      expect(await client.operationsStream.first, isEmpty);
+
+      // An older server clock must not turn a different file into a cache hit.
+      modified = edit;
+      content = 'other';
+      await client.fullSync(paths: [path]);
+      final conflict = client.pendingConflicts.single;
+      expect(conflict.localData, utf8.encode('local'));
+      expect(conflict.remoteData, utf8.encode('other'));
+      expect(await file.readAsString(), 'local');
+      expect(content, 'other');
+      await client.resolveConflict(path, ConflictResolution.keepRemote);
+      expect(client.pendingConflicts, isEmpty);
+      expect(await file.readAsString(), 'other');
+      expect((await client.getSyncFile(path)).status, FileSyncStatus.synced);
+      expect(methods.where((m) => m == 'PUT'), hasLength(1));
+      expect(methods.where((m) => m == 'GET'), hasLength(2));
+      await server.close();
+      await handling;
+    },
+  );
 
   Matcher writeError(int status, {bool retry = false}) => throwsA(
     isA<NetworkException>()
@@ -104,6 +175,98 @@ void main() {
       ]);
     },
   );
+
+  test(
+    'PUT 404 repairs nested missing parents and preserves the request',
+    () async {
+      const root = '/Butterfly/DocumentStates';
+      final puts = <(String?, String)>[];
+      final handling = server.forEach((request) async {
+        methods.add('${request.method} ${request.uri.path}');
+        if (request.method == 'PUT') {
+          puts.add((
+            request.headers.value(HttpHeaders.ifNoneMatchHeader),
+            await utf8.decoder.bind(request).join(),
+          ));
+        }
+        request.response.statusCode = methods.length <= 4
+            ? HttpStatus.notFound
+            : HttpStatus.created;
+        await request.response.close();
+      });
+      final fs = createFileSystem(
+        paths: const {'': 'Butterfly', 'documentstates': 'DocumentStates'},
+        variant: 'documentstates',
+      );
+      await fs.uploadNewFile('/path/note', utf8.encode('data'));
+      await server.close();
+      await handling;
+      expect(puts, [('*', 'data'), ('*', 'data')]);
+      expect(methods, [
+        'PUT $root/path/note',
+        'PROPFIND $root/path',
+        'MKCOL $root/path',
+        'PROPFIND $root',
+        'MKCOL $root',
+        'MKCOL $root/path',
+        'PUT $root/path/note',
+      ]);
+    },
+  );
+
+  test(
+    '404 with an existing parent or missing MOVE source stays an error',
+    () async {
+      final handling = server.forEach((request) async {
+        methods.add('${request.method} ${request.uri.path}');
+        await request.drain<void>();
+        if (request.method == 'PROPFIND') {
+          request.response
+            ..statusCode = HttpStatus.multiStatus
+            ..write("""<d:multistatus xmlns:d="DAV:"><d:response>
+<d:href>/docs/</d:href><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+</d:response></d:multistatus>""");
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        await request.response.close();
+      });
+      final fs = createFileSystem();
+      await expectLater(
+        fs.uploadFile('/docs/new', Uint8List(1)),
+        writeError(404),
+      );
+      await expectLater(
+        fs.moveRemoteAsset('/old', '/docs/new'),
+        writeError(404),
+      );
+      await server.close();
+      await handling;
+      expect(methods, ['PUT /docs/new', 'PROPFIND /docs', 'MOVE /old']);
+    },
+  );
+
+  test('PUT 404 stops after one retry and propagates probe failures', () async {
+    final handling = server.forEach((request) async {
+      methods.add(request.method);
+      await request.drain<void>();
+      request.response.statusCode = switch (methods.length) {
+        3 => HttpStatus.created,
+        6 => HttpStatus.serviceUnavailable,
+        _ => HttpStatus.notFound,
+      };
+      await request.response.close();
+    });
+    final fs = createFileSystem();
+    await expectLater(fs.uploadFile('/a/note', Uint8List(1)), writeError(404));
+    await expectLater(
+      fs.uploadFile('/b/note', Uint8List(1)),
+      writeError(503, retry: true),
+    );
+    await server.close();
+    await handling;
+    expect(methods, ['PUT', 'PROPFIND', 'MKCOL', 'PUT', 'PUT', 'PROPFIND']);
+  });
 
   test('MKCOL accepts 405 only for an existing collection', () async {
     final handling = server.forEach((request) async {
@@ -175,67 +338,102 @@ void main() {
     });
   }
 
-  test('creates a missing configured root and its parents', () async {
-    final paths = <String>[];
-    var parentExists = false;
-    var directoryExists = false;
-    final handling = server.forEach((request) async {
-      methods.add(request.method);
-      paths.add(request.uri.path);
-      switch (request.method) {
-        case 'PROPFIND':
-          if (!directoryExists) {
-            request.response.statusCode = HttpStatus.notFound;
-          } else {
-            request.response
-              ..statusCode = HttpStatus.multiStatus
-              ..write('''<?xml version="1.0"?>
+  test(
+    'reads leave absent children and the connection URL root alone',
+    () async {
+      final handling = server.forEach((request) async {
+        methods.add(request.method);
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+      });
+      final fs = createFileSystem();
+      expect(await fs.getRemoteFileModified('/missing'), isNull);
+      expect(await fs.fetchRemoteAsset('/'), isNull);
+      expect(await fs.getRemoteFileModified('/'), isNull);
+      await server.close();
+      await handling;
+      expect(methods, ['PROPFIND', 'PROPFIND', 'PROPFIND']);
+    },
+  );
+
+  for (final depth in [0, 1]) {
+    test(
+      'depth $depth creates a missing configured root and its parents',
+      () async {
+        final paths = <String>[];
+        final depths = <String?>[];
+        var parentExists = false;
+        var directoryExists = false;
+        final handling = server.forEach((request) async {
+          methods.add(request.method);
+          paths.add(request.uri.path);
+          switch (request.method) {
+            case 'PROPFIND':
+              depths.add(request.headers.value('Depth'));
+              if (!directoryExists) {
+                request.response.statusCode = HttpStatus.notFound;
+              } else {
+                request.response
+                  ..statusCode = HttpStatus.multiStatus
+                  ..write('''<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:">
   <d:response>
     <d:href>${request.uri.path}</d:href>
     <d:propstat>
-      <d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+      <d:prop>
+        <d:resourcetype><d:collection/></d:resourcetype>
+        <d:getlastmodified>Wed, 01 Jan 2025 00:00:00 GMT</d:getlastmodified>
+      </d:prop>
       <d:status>HTTP/1.1 200 OK</d:status>
     </d:propstat>
   </d:response>
 </d:multistatus>''');
-          }
-        case 'MKCOL':
-          switch (request.uri.path) {
-            case '/Butterfly/Documents':
-              if (parentExists) {
-                directoryExists = true;
-                request.response.statusCode = HttpStatus.created;
-              } else {
-                request.response.statusCode = HttpStatus.conflict;
               }
-            case '/Butterfly':
-              parentExists = true;
-              request.response.statusCode = HttpStatus.created;
-            default:
-              request.response.statusCode = HttpStatus.notFound;
+            case 'MKCOL':
+              switch (request.uri.path) {
+                case '/Butterfly/Documents':
+                  if (parentExists) {
+                    directoryExists = true;
+                    request.response.statusCode = HttpStatus.created;
+                  } else {
+                    request.response.statusCode = HttpStatus.conflict;
+                  }
+                case '/Butterfly':
+                  parentExists = true;
+                  request.response.statusCode = HttpStatus.created;
+                default:
+                  request.response.statusCode = HttpStatus.notFound;
+              }
           }
-      }
-      await request.response.close();
-    });
+          await request.response.close();
+        });
 
-    final asset = await createFileSystem(
-      paths: const {'': 'Butterfly', 'documents': 'Documents'},
-      variant: 'documents',
-    ).fetchRemoteAsset('', readData: false);
-
-    expect(asset, isA<RawFileSystemDirectory>());
-    expect(methods, ['PROPFIND', 'MKCOL', 'MKCOL', 'MKCOL', 'PROPFIND']);
-    expect(paths.map((path) => path.replaceFirst(RegExp(r'/$'), '')), [
-      '/Butterfly/Documents',
-      '/Butterfly/Documents',
-      '/Butterfly',
-      '/Butterfly/Documents',
-      '/Butterfly/Documents',
-    ]);
-    await server.close();
-    await handling;
-  });
+        final fs = createFileSystem(
+          paths: const {'': 'Butterfly', 'documents': 'Documents'},
+          variant: 'documents',
+        );
+        if (depth == 0) {
+          expect(await fs.getRemoteFileModified('/'), DateTime.utc(2025));
+        } else {
+          expect(
+            await fs.fetchRemoteAsset('', readData: false),
+            isA<RawFileSystemDirectory>(),
+          );
+        }
+        expect(depths, ['$depth', '$depth']);
+        expect(methods, ['PROPFIND', 'MKCOL', 'MKCOL', 'MKCOL', 'PROPFIND']);
+        expect(paths.map((path) => path.replaceFirst(RegExp(r'/$'), '')), [
+          '/Butterfly/Documents',
+          '/Butterfly/Documents',
+          '/Butterfly',
+          '/Butterfly/Documents',
+          '/Butterfly/Documents',
+        ]);
+        await server.close();
+        await handling;
+      },
+    );
+  }
 
   test(
     'uses PROPFIND to distinguish uncached directories from files',

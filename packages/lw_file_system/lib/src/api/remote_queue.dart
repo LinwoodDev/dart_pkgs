@@ -1,5 +1,10 @@
 part of 'remote.dart';
 
+/// An existing journal cannot safely be used with this storage.
+class SyncQueueConflict extends StateError {
+  SyncQueueConflict(super.message);
+}
+
 bool _containsPath(String parent, String path) =>
     path == parent || path.startsWith(parent == '/' ? '/' : '$parent/');
 
@@ -22,41 +27,142 @@ class _SyncQueue {
     notify();
   }
 
-  static Future<_SyncQueue> open(RemoteFileSystem fs) async {
-    final root = p.normalize(await fs.getDirectory());
-    // Outside the document tree so listing, backup and sync never see the log.
-    final file = File('$root.sync.json').absolute;
+  static String _scope(RemoteFileSystem fs, [String? variant]) {
     final storage = fs.storage;
     final identity = jsonEncode([
       storage.identifier,
       storage.username,
       fs.config.currentCacheVariant,
-      storage.buildVariantUri(variant: fs.config.currentPathVariant).toString(),
+      storage
+          .buildVariantUri(variant: variant ?? fs.config.currentPathVariant)
+          .toString(),
     ]);
-    final scope = sha256.convert(utf8.encode(identity)).toString();
+    return sha256.convert(utf8.encode(identity)).toString();
+  }
+
+  static bool _canMigrate(RemoteFileSystem fs, Object? scope) {
+    final migration = fs.config.migrateFromRemoteRoot;
+    return migration != null &&
+        fs.storage.paths[fs.config.currentPathVariant] == migration.directory &&
+        scope == _scope(fs, '');
+  }
+
+  static Iterable<SyncOperation> _entries(
+    RemoteFileSystem fs,
+    Map data,
+    String scope,
+  ) {
+    final entries = (data['operations'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(SyncOperation.fromJson);
+    if (data['scope'] == scope) return entries;
+    if (!_canMigrate(fs, data['scope'])) {
+      throw SyncQueueConflict(
+        'This cache has pending changes for another remote',
+      );
+    }
+    return _importUploads(entries, fs.config.migrateFromRemoteRoot!.accepts);
+  }
+
+  static Future<String> cacheDirectory(RemoteFileSystem fs, String root) async {
+    final scope = _scope(fs);
+    final target = '$root.$scope';
+    final oldJournal = File('$root.sync.json');
+    return _opening.synchronized(() async {
+      // A name alone is not evidence of ownership. Leave unidentified data
+      // and other accounts' pending uploads untouched.
+      if (!await oldJournal.exists()) return target;
+      final data = jsonDecode(await oldJournal.readAsString()) as Map;
+      if (data['scope'] != scope && !_canMigrate(fs, data['scope'])) {
+        return target;
+      }
+      if (await File('$target.sync.json').exists()) {
+        throw SyncQueueConflict('Cannot merge two local caches');
+      }
+      // Only queued writes prove ownership of bytes. Neighbouring files
+      // could belong to a different account that once used this name.
+      // Rename each file atomically and commit the journal last, so an
+      // interruption can resume without replacing already moved files.
+      for (final op in _entries(fs, data, scope).toList()) {
+        if (op.type != SyncOperationType.update &&
+            op.type != SyncOperationType.createDir) {
+          continue;
+        }
+        final path = fs.normalizeRelativePath(op.path);
+        final destination = p.join(target, path);
+        if (!p.isWithin(target, destination)) {
+          throw SyncQueueConflict('Invalid cache path: ${op.path}');
+        }
+        if (op.type == SyncOperationType.createDir) {
+          await Directory(destination).create(recursive: true);
+          continue;
+        }
+        final source = File(p.join(root, path));
+        if (!await source.exists()) continue;
+        if (await File(destination).exists()) {
+          throw SyncQueueConflict('Cannot merge two versions of ${op.path}');
+        }
+        await Directory(p.dirname(destination)).create(recursive: true);
+        await source.rename(destination);
+      }
+      await oldJournal.rename('$target.sync.json');
+      return target;
+    });
+  }
+
+  static Future<_SyncQueue> open(RemoteFileSystem fs, File file) async {
+    final scope = _scope(fs);
     return _opening.synchronized(() async {
       final current = _open[file.path]?.target;
       if (current != null && current.scope == scope) return current;
       if (current != null && current.operations.isNotEmpty) {
-        throw StateError('This cache has pending changes for another remote');
+        throw SyncQueueConflict(
+          'This cache has pending changes for another remote',
+        );
       }
       final operations = <SyncOperation>[];
+      var migrating = false;
       if (await file.exists()) {
         final data = jsonDecode(await file.readAsString()) as Map;
-        if (data['scope'] != scope) {
-          throw StateError('This cache has pending changes for another remote');
-        }
-        for (final entry in data['operations'] as List) {
-          final op = SyncOperation.fromJson(entry);
+        migrating = data['scope'] != scope;
+        for (final op in _entries(fs, data, scope)) {
           if (op.retryable) op.resetForRetry();
           operations.add(op);
         }
       }
       final queue = _SyncQueue(file, scope, operations);
+      // Commit the new scope atomically before any network request. Never
+      // infer additional uploads from the old cache's directory contents.
+      if (migrating) await queue.save();
       _open.removeWhere((_, ref) => ref.target == null);
       _open[file.path] = WeakReference(queue);
       return queue;
     });
+  }
+
+  static Iterable<SyncOperation> _importUploads(
+    Iterable<SyncOperation> entries,
+    bool Function(SyncOperation) accepts,
+  ) {
+    // Transfer only the last local value. Old deletes must not remove
+    // another device's files at the new destination.
+    final uploads = <String, SyncOperation>{};
+    for (final op in entries) {
+      if (op.type == SyncOperationType.move || !accepts(op)) {
+        throw SyncQueueConflict('Cannot migrate operation on ${op.path}');
+      }
+      uploads.remove(op.path);
+      if (op.type == SyncOperationType.update) {
+        uploads[op.path] = SyncOperation(
+          op.type,
+          op.path,
+          createdAt: op.createdAt,
+          priority: op.priority,
+          createOnly: true,
+        );
+      }
+    }
+    return uploads.values;
   }
 
   void notify() => changes.add(

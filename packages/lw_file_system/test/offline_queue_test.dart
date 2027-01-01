@@ -10,9 +10,16 @@ DavRemoteDirectoryFileSystem open(
   String root,
   int port, {
   String username = 'test',
+  String name = '',
+  bool scopeRemoteCache = false,
 }) => DavRemoteDirectoryFileSystem(
-  storage: DavRemoteStorage(username: username, url: 'http://127.0.0.1:$port'),
+  storage: DavRemoteStorage(
+    name: name,
+    username: username,
+    url: 'http://127.0.0.1:$port',
+  ),
   config: FileSystemConfig(
+    scopeRemoteCache: scopeRemoteCache,
     getDirectory: (_) async => '$root/cache',
     storeName: 'test',
     database: 'test',
@@ -21,16 +28,17 @@ DavRemoteDirectoryFileSystem open(
 );
 
 // No object from this isolate can be reused by the next client.
-Future<void> saveOffline(String root, int port) => Isolate.run(() async {
-  final fs = open(root, port)..setOnlineStatus(false);
-  await fs.cacheContent('/B/note', utf8.encode('old'));
-  await fs.moveAsset('/B', '/A/B');
-  await fs.updateFile('/A/B/note', utf8.encode('edited'));
-  await fs.createDirectory('/new');
-  await fs.createFile('/new/note', utf8.encode('new'));
-  await fs.deleteAsset('/removed');
-  fs.client.close();
-});
+Future<void> saveOffline(String root, int port, {String name = ''}) =>
+    Isolate.run(() async {
+      final fs = open(root, port, name: name)..setOnlineStatus(false);
+      await fs.cacheContent('/B/note', utf8.encode('old'));
+      await fs.moveAsset('/B', '/A/B');
+      await fs.updateFile('/A/B/note', utf8.encode('edited'));
+      await fs.createDirectory('/new');
+      await fs.createFile('/new/note', utf8.encode('new'));
+      await fs.deleteAsset('/removed');
+      fs.client.close();
+    });
 
 void main() {
   late Directory temp;
@@ -283,4 +291,121 @@ void main() {
     await expectLater(other.fullSync(), throwsStateError);
     expect(writes, isEmpty);
   });
+
+  DavRemoteDirectoryFileSystem scopedClient({String username = 'test'}) {
+    final client = open(
+      temp.path,
+      server.port,
+      name: 'shared',
+      username: username,
+      scopeRemoteCache: true,
+    );
+    addTearDown(client.client.close);
+    return client;
+  }
+
+  test(
+    'only the original account can claim a named cache with offline writes',
+    () async {
+      await saveOffline(temp.path, server.port, name: 'shared');
+      await fs.cacheContent('/A/B/private', utf8.encode('unrelated'));
+      final other = scopedClient(username: 'other');
+      expect(await other.operationsStream.first, isEmpty);
+      expect(await other.getCachedContent('/A/B/note'), isNull);
+      expect((await other.fullSync()).isFullySuccessful, isTrue);
+      expect(writes, isEmpty);
+
+      final owner = scopedClient();
+      expect((await owner.fullSync()).isFullySuccessful, isTrue);
+      expect(writes, [
+        'MOVE /B /A/B',
+        'PUT /A/B/note null edited',
+        'MKCOL /new',
+        'PUT /new/note * new',
+        'DELETE /removed',
+      ]);
+      expect(await owner.getCachedContent('/A/B/private'), isNull);
+      expect(
+        await File('${temp.path}/cache/A/B/private').readAsString(),
+        'unrelated',
+      );
+      expect(await owner.operationsStream.first, isEmpty);
+      expect(await other.getCachedContent('/A/B/note'), isNull);
+    },
+  );
+
+  test(
+    'a legacy cache without a journal stays untouched and unclaimed',
+    () async {
+      await fs.cacheContent('/note', utf8.encode('private'));
+      final client = scopedClient();
+      expect((await client.fullSync()).isFullySuccessful, isTrue);
+      expect(await client.getCachedContent('/note'), isNull);
+      expect(writes, isEmpty);
+      expect(await File('${temp.path}/cache/note').readAsString(), 'private');
+    },
+  );
+
+  test(
+    'a migrated queue survives a second restart and protects the new target',
+    () async {
+      final root = temp.path;
+      final port = server.port;
+      response = HttpStatus.notFound;
+      await _failUpload(root, port);
+      expect(writes, ['PUT /pending null latest']);
+      writes.clear();
+      response = HttpStatus.created;
+      await _migrateOffline(root, port);
+      expect(writes, isEmpty);
+      final reopened = _openSubdirectory(root, port);
+      addTearDown(reopened.client.close);
+      expect((await reopened.fullSync()).isFullySuccessful, isTrue);
+      expect(writes, ['PUT /state/pending * latest']);
+      expect(await reopened.operationsStream.first, isEmpty);
+    },
+  );
 }
+
+DavRemoteDirectoryFileSystem _openSubdirectory(
+  String root,
+  int port, {
+  bool migrate = false,
+}) => DavRemoteDirectoryFileSystem(
+  storage: DavRemoteStorage(
+    username: 'test',
+    url: 'http://127.0.0.1:$port',
+    paths: const {'states': 'state'},
+  ),
+  config: FileSystemConfig(
+    pathVariant: 'states',
+    getDirectory: (_) async => '$root/cache',
+    storeName: 'test',
+    database: 'test',
+    databaseVersion: 1,
+    migrateFromRemoteRoot: migrate
+        ? (
+            directory: 'state',
+            accepts: (op) => op.path == '/pending' || op.path == '/removed',
+          )
+        : null,
+  ),
+);
+
+Future<void> _failUpload(String root, int port) => Isolate.run(() async {
+  final old = open(root, port);
+  await old.updateFile('/pending', utf8.encode('latest'));
+  await old.operationsStream.firstWhere(
+    (ops) => ops.single.hasPermanentlyFailed,
+  );
+  old.setOnlineStatus(false);
+  await old.deleteAsset('/removed');
+  old.client.close();
+});
+
+Future<void> _migrateOffline(String root, int port) => Isolate.run(() async {
+  final migrated = _openSubdirectory(root, port, migrate: true)
+    ..setOnlineStatus(false);
+  await migrated.operationsStream.first;
+  migrated.client.close();
+});

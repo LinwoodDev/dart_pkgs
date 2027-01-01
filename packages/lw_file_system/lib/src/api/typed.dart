@@ -139,11 +139,15 @@ class TypedDirectoryFileSystem<T> extends TypedFileSystem<T>
     String path,
     T data, {
     bool forceSync = false,
-  }) => super.createFile(
-    path,
-    onCreate?.call(data) ?? data,
-    forceSync: forceSync,
-  );
+  }) async {
+    final value = onCreate?.call(data) ?? data;
+    final created = await fileSystem.createFile(
+      path,
+      onEncode(value),
+      forceSync: forceSync,
+    );
+    return FileSystemFile(created.location, data: value);
+  }
 
   Future<FileSystemFile<T>> createFileStreamWithName(
     Stream<List<int>> bytes, {

@@ -5,7 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
-import 'package:lw_file_system/lw_file_system.dart';
+import 'package:lw_file_system/lw_file_system.dart' hide FileSystemEntity;
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
@@ -30,6 +30,27 @@ DateTime? _parseDavDate(String? value) {
   } on HttpException {
     return DateTime.tryParse(value);
   }
+}
+
+Future<void> _checkDavWrite(
+  HttpClientResponse response,
+  String method,
+  String path,
+  Set<int> accepted,
+) async {
+  final status = response.statusCode;
+  await response.drain<void>();
+  if (accepted.contains(status)) return;
+  throw NetworkException(
+    '$method $path failed: $status ${response.reasonPhrase}',
+    type: switch (status) {
+      HttpStatus.unauthorized ||
+      HttpStatus.forbidden => NetworkErrorType.authentication,
+      >= 500 && < 600 => NetworkErrorType.server,
+      _ => NetworkErrorType.client,
+    },
+    statusCode: status,
+  );
 }
 
 FileSystemException _davRequestException(
@@ -312,42 +333,66 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     return path == '.' ? '' : path;
   }
 
-  @override
-  Future<void> createRemoteDirectory(String path) async {
-    path = _normalizePath(path);
-    final fullPath = storage.buildVariantPath(
-      variant: config.currentPathVariant,
-      path: path.isEmpty ? const [] : path.split('/'),
-    );
-    await _createRemoteDirectory(fullPath);
+  String _fullPath(String path) => storage.buildVariantPath(
+    variant: config.currentPathVariant,
+    path: path.isEmpty ? const [] : path.split('/'),
+  );
+
+  // A 409 may mean a missing parent. Repair it once per level, then surface
+  // any remaining conflict instead of recursing on the same path.
+  Future<HttpClientResponse> _writeWithParents(
+    String destination,
+    Future<HttpClientResponse> Function() send,
+  ) async {
+    final response = await send();
+    if (response.statusCode != HttpStatus.conflict) return response;
+    final parent = p.url.dirname(destination);
+    if (parent == '.' || parent == '/' || parent == destination) {
+      return response;
+    }
+    await response.drain<void>();
+    await _createRemoteDirectory(parent);
+    return send();
   }
 
-  Future<void> _createRemoteDirectory(String path) async {
-    final response = await createUriRequest(
-      storage.buildUri(path: path.split('/')),
-      method: 'MKCOL',
-    );
-    final status = response.statusCode;
-    await response.drain<void>();
-    if (status == HttpStatus.created) {
-      return;
-    } else if (status == HttpStatus.methodNotAllowed) {
-      // A collection at this URL already exists. MKCOL is required to fail
-      // with 405 when the Request-URI is already mapped.
-      return;
-    } else if (status == HttpStatus.conflict) {
-      final parent = p.url.dirname(path);
-      if (parent != '.' && parent != '/') {
-        await _createRemoteDirectory(parent);
-        return _createRemoteDirectory(path);
-      }
-    }
+  @override
+  Future<void> createRemoteDirectory(String path) =>
+      _createRemoteDirectory(_fullPath(_normalizePath(path)));
 
-    throw FileSystemException(
-      'Failed to create directory',
+  Future<void> _createRemoteDirectory(String path) async {
+    final uri = storage.buildUri(path: path.split('/'));
+    final response = await _writeWithParents(
       path,
-      OSError('$status ${response.reasonPhrase}'),
+      () => createUriRequest(uri, method: 'MKCOL'),
     );
+    if (response.statusCode != HttpStatus.methodNotAllowed) {
+      return _checkDavWrite(response, 'MKCOL', path, const {
+        HttpStatus.created,
+      });
+    }
+    // A mapped URI may also be a regular file. Only a collection makes this
+    // request idempotent.
+    await response.drain<void>();
+    final existing = await createUriRequest(
+      uri,
+      method: 'PROPFIND',
+      headers: const {'Depth': '0'},
+    );
+    if (existing.statusCode != HttpStatus.multiStatus) {
+      return _checkDavWrite(existing, 'PROPFIND', path, const {});
+    }
+    final xml = _parseDavMultiStatus(await getBodyString(existing), path);
+    final entry = xml == null
+        ? null
+        : _matchingDavResponse(_readDavResponses(xml), uri.path);
+    if (entry == null ||
+        !entry.isSuccessful ||
+        !_DavMetadata.fromProps(entry.successfulProps).isCollection) {
+      throw FileSystemException(
+        'Cannot confirm existing WebDAV directory',
+        path,
+      );
+    }
   }
 
   @override
@@ -356,43 +401,18 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     newPath = _normalizePath(newPath);
     if (path == newPath) return;
 
-    final destinationUri = storage.buildVariantUri(
-      variant: config.currentPathVariant,
-      path: newPath.split('/'),
-    );
-
-    if (destinationUri == null) {
-      throw FileSystemException(
-        'Failed to move asset: Invalid destination',
-        path,
-      );
-    }
-
-    var response = await createRequest(
-      path.split('/'),
-      method: 'MOVE',
-      headers: {'Destination': destinationUri.toString(), 'Overwrite': 'T'},
-    );
-
-    if (response != null && response.statusCode == HttpStatus.conflict) {
-      await response.drain<void>();
-      final parent = p.url.dirname(newPath);
-      await createRemoteDirectory(parent);
-      response = await createRequest(
-        path.split('/'),
+    final source = storage.buildUri(path: _fullPath(path).split('/'));
+    final destination = _fullPath(newPath);
+    final target = storage.buildUri(path: destination.split('/'));
+    final response = await _writeWithParents(
+      destination,
+      () => createUriRequest(
+        source,
         method: 'MOVE',
-        headers: {'Destination': destinationUri.toString(), 'Overwrite': 'T'},
-      );
-    }
-
-    if (response == null) {
-      throw FileSystemException('Failed to move asset: Request failed', path);
-    }
-
-    if (!_successfulMoveStatuses.contains(response.statusCode)) {
-      await _throwDavRequestException('Failed to move asset', path, response);
-    }
-    await response.drain<void>();
+        headers: {'Destination': target.toString(), 'Overwrite': 'F'},
+      ),
+    );
+    await _checkDavWrite(response, 'MOVE', path, _successfulMoveStatuses);
   }
 
   @override
@@ -402,11 +422,10 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     if (response == null) {
       throw FileSystemException('Failed to delete asset: Request failed', path);
     }
-    if (response.statusCode != HttpStatus.noContent &&
-        response.statusCode != HttpStatus.notFound) {
-      await _throwDavRequestException('Failed to delete asset', path, response);
-    }
-    await response.drain<void>();
+    await _checkDavWrite(response, 'DELETE', path, const {
+      HttpStatus.noContent,
+      HttpStatus.notFound,
+    });
   }
 
   @override
@@ -686,15 +705,28 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
   @override
   Future<bool> hasAsset(String path) async {
     path = _normalizePath(path);
-    final response = await createRequest(
-      path.split('/'),
-      method: 'PROPFIND',
-      headers: {'Depth': '0'},
-    );
+    final local = await FileSystemEntity.type(await getAbsolutePath(path));
+    if (local != FileSystemEntityType.notFound) return true;
+    if (!isOnline) return false;
+
+    HttpClientResponse? response;
+    try {
+      response = await createRequest(
+        path.split('/'),
+        method: 'PROPFIND',
+        headers: {'Depth': '0'},
+      );
+    } on NetworkException catch (error) {
+      // New files and moves still use a server-side no-overwrite condition.
+      if (!error.isRecoverable) rethrow;
+      return false;
+    }
     if (response == null) {
       return false;
     }
-    if (response.statusCode == HttpStatus.notFound) {
+    if (response.statusCode == HttpStatus.notFound ||
+        response.statusCode == HttpStatus.tooManyRequests ||
+        response.statusCode >= 500) {
       await response.drain<void>();
       return false;
     }
@@ -727,54 +759,31 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
   }
 
   @override
-  Future<void> uploadFile(String path, Uint8List data) async {
-    path = _normalizePath(path);
+  Future<void> uploadFile(String path, Uint8List data) =>
+      _upload(path, data, create: false);
 
-    var response = await createRequest(
-      path.split('/'),
-      method: 'PUT',
-      bodyBytes: data,
-      timeout: RemoteFileSystem.transferTimeout,
-    );
+  @override
+  Future<void> uploadNewFile(String path, Uint8List data) =>
+      _upload(path, data, create: true);
 
-    if (response != null && response.statusCode == HttpStatus.conflict) {
-      await response.drain<void>();
-      final directoryPath = p.url.dirname(path);
-      await createRemoteDirectory(directoryPath);
-      response = await createRequest(
-        path.split('/'),
+  Future<void> _upload(
+    String path,
+    Uint8List data, {
+    required bool create,
+  }) async {
+    final destination = _fullPath(_normalizePath(path));
+    final uri = storage.buildUri(path: destination.split('/'));
+    final response = await _writeWithParents(
+      destination,
+      () => createUriRequest(
+        uri,
         method: 'PUT',
+        headers: create ? const {HttpHeaders.ifNoneMatchHeader: '*'} : null,
         bodyBytes: data,
         timeout: RemoteFileSystem.transferTimeout,
-      );
-    }
-
-    final status = response?.statusCode;
-    final reason = response?.reasonPhrase;
-    await response?.drain<void>();
-    if (status != null && _successfulUploadStatuses.contains(status)) {
-      // File overwritten successfully
-      return;
-    } else if (status == HttpStatus.unauthorized ||
-        status == HttpStatus.forbidden) {
-      throw NetworkException(
-        'Authentication failed',
-        type: NetworkErrorType.authentication,
-        statusCode: status,
-      );
-    } else if (status != null && status >= 500) {
-      throw NetworkException(
-        'Server error: $status $reason',
-        type: NetworkErrorType.server,
-        statusCode: status,
-      );
-    } else {
-      throw NetworkException(
-        'Failed to upload document: $status $reason',
-        type: NetworkErrorType.client,
-        statusCode: status,
-      );
-    }
+      ),
+    );
+    await _checkDavWrite(response, 'PUT', path, _successfulUploadStatuses);
   }
 
   @override

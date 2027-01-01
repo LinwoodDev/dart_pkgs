@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lw_file_system/lw_file_system.dart';
 
@@ -45,6 +47,132 @@ void main() {
         databaseVersion: 1,
       ),
     );
+  }
+
+  Matcher writeError(int status, {bool retry = false}) => throwsA(
+    isA<NetworkException>()
+        .having((e) => e.statusCode, 'status', status)
+        .having((e) => e.isRecoverable, 'retryable', retry),
+  );
+
+  test(
+    'new PUT and MOVE retain collision protection after creating a parent',
+    () async {
+      final fs = createFileSystem(paths: const {'': 'docs'});
+      final conditions = <String?>[];
+      final targets = <String>[];
+      final handling = server.forEach((request) async {
+        final method = request.method;
+        methods.add('$method ${request.uri.path}');
+        await request.drain<void>();
+        if (method == 'MKCOL') {
+          request.response.statusCode = HttpStatus.created;
+        } else {
+          if (method == 'MOVE') {
+            targets.add(Uri.parse(request.headers.value('Destination')!).path);
+            conditions.add(request.headers.value('Overwrite'));
+          } else {
+            conditions.add(
+              request.headers.value(HttpHeaders.ifNoneMatchHeader),
+            );
+          }
+          request.response.statusCode = switch (conditions.length) {
+            1 || 3 => HttpStatus.conflict,
+            2 || 4 => HttpStatus.preconditionFailed,
+            _ => HttpStatus.noContent,
+          };
+        }
+        await request.response.close();
+      });
+
+      final bytes = Uint8List.fromList([1, 2]);
+      await expectLater(fs.uploadNewFile('/a/note', bytes), writeError(412));
+      await expectLater(fs.moveRemoteAsset('/old', '/b/note'), writeError(412));
+      await fs.uploadFile('/old', bytes);
+      await server.close();
+      await handling;
+      expect(conditions, ['*', '*', 'F', 'F', null]);
+      expect(targets, ['/docs/b/note', '/docs/b/note']);
+      expect(methods, [
+        'PUT /docs/a/note',
+        'MKCOL /docs/a',
+        'PUT /docs/a/note',
+        'MOVE /docs/old',
+        'MKCOL /docs/b',
+        'MOVE /docs/old',
+        'PUT /docs/old',
+      ]);
+    },
+  );
+
+  test('MKCOL accepts 405 only for an existing collection', () async {
+    final handling = server.forEach((request) async {
+      methods.add(request.method);
+      if (request.method == 'MKCOL') {
+        request.response.statusCode = HttpStatus.methodNotAllowed;
+      } else {
+        final path = request.uri.path;
+        final type = path == '/folder' ? '<d:collection/>' : '';
+        request.response
+          ..statusCode = HttpStatus.multiStatus
+          ..write("""<d:multistatus xmlns:d="DAV:"><d:response>
+<d:href>$path</d:href><d:propstat><d:prop>
+<d:resourcetype>$type</d:resourcetype>
+</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
+</d:response></d:multistatus>""");
+      }
+      await request.response.close();
+    });
+
+    final fs = createFileSystem();
+    await fs.createRemoteDirectory('/folder');
+    await expectLater(
+      fs.createRemoteDirectory('/file'),
+      throwsA(isA<FileSystemException>()),
+    );
+    await server.close();
+    await handling;
+    expect(methods, ['MKCOL', 'PROPFIND', 'MKCOL', 'PROPFIND']);
+  });
+
+  test(
+    'persistent MKCOL conflict is returned after one parent repair',
+    () async {
+      final handling = server.forEach((request) async {
+        methods.add(request.uri.path);
+        request.response.statusCode = methods.length > 3
+            ? HttpStatus.badRequest
+            : request.uri.path == '/parent'
+            ? HttpStatus.created
+            : HttpStatus.conflict;
+        await request.response.close();
+      });
+      await expectLater(
+        createFileSystem().createRemoteDirectory('/parent/sub'),
+        writeError(409),
+      );
+      await server.close();
+      await handling;
+      expect(methods, ['/parent/sub', '/parent', '/parent/sub']);
+    },
+  );
+
+  for (final status in [429, 503]) {
+    test('WebDAV writes report HTTP $status as retryable', () async {
+      final handling = server.forEach((request) async {
+        await request.drain<void>();
+        request.response.statusCode = status;
+        await request.response.close();
+      });
+      final fs = createFileSystem();
+      final failure = writeError(status, retry: true);
+      await expectLater(fs.createRemoteDirectory('new'), failure);
+      await expectLater(fs.moveRemoteAsset('old', 'new'), failure);
+      await expectLater(fs.deleteRemoteAsset('old'), failure);
+      await expectLater(fs.uploadNewFile('new', Uint8List(1)), failure);
+      await server.close();
+      await handling;
+    });
   }
 
   test('creates a missing configured root and its parents', () async {

@@ -218,15 +218,22 @@ bool _isDirectDavChild(String? path, String collectionPath) {
   return relativePath.isNotEmpty && !relativePath.contains('/');
 }
 
+String? _strongEtag(String? value) {
+  final tag = value?.trim();
+  return tag != null && RegExp(r'^"[^"\r\n]*"$').hasMatch(tag) ? tag : null;
+}
+
 class _DavMetadata {
   final bool isCollection;
   final DateTime? lastModified;
+  final String? etag;
   final DateTime? creationTime;
   final int? size;
 
   const _DavMetadata({
     required this.isCollection,
     this.lastModified,
+    this.etag,
     this.creationTime,
     this.size,
   });
@@ -234,6 +241,7 @@ class _DavMetadata {
   static _DavMetadata fromProps(Iterable<XmlElement> props) {
     XmlElement? resourceType;
     String? lastModified;
+    String? etag;
     String? creationDate;
     String? contentLength;
 
@@ -242,6 +250,8 @@ class _DavMetadata {
         switch (property.name.local) {
           case 'resourcetype':
             resourceType ??= property;
+          case 'getetag':
+            etag ??= _strongEtag(property.innerText);
           case 'getlastmodified':
             lastModified ??= property.innerText;
           case 'creationdate':
@@ -259,6 +269,7 @@ class _DavMetadata {
     return _DavMetadata(
       isCollection: isCollection,
       lastModified: _parseDavDate(lastModified),
+      etag: etag,
       creationTime: creationDate != null
           ? DateTime.tryParse(creationDate)
           : null,
@@ -472,11 +483,19 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
   }) async {
     path = _normalizePath(path);
 
+    final knownTag = currentSize == null ? null : cachedEtag(path);
     if (readData && currentLastModified != null && currentSize != null) {
       final response = await createRequest(
         path.split('/'),
         method: 'GET',
-        headers: {'If-Modified-Since': HttpDate.format(currentLastModified)},
+        headers: {
+          if (knownTag != null)
+            HttpHeaders.ifNoneMatchHeader: knownTag
+          else
+            HttpHeaders.ifModifiedSinceHeader: HttpDate.format(
+              currentLastModified,
+            ),
+        },
         timeout: RemoteFileSystem.transferTimeout,
       );
 
@@ -497,8 +516,9 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
               response.headers.value('content-length') ?? '',
             );
 
-            return RawFileSystemFile(
+            return VersionedRemoteFile(
               AssetLocation(remote: storage.identifier, path: path),
+              etag: _strongEtag(response.headers.value(HttpHeaders.etagHeader)),
               data: fileContent,
               lastModified: lastModified,
               size: size,
@@ -519,6 +539,7 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     if (properties == null) return null;
     final currentMeta = properties.metadata;
     if (!currentMeta.isCollection &&
+        knownTag == null &&
         _matchesDavMetadata(
           currentMeta,
           size: currentSize,
@@ -617,10 +638,15 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
       await _throwDavRequestException('Failed to get asset', path, response);
     }
     final fileContent = await getBodyBytes(response);
-    return RawFileSystemFile(
+    return VersionedRemoteFile(
       AssetLocation(remote: storage.identifier, path: path),
       data: fileContent,
-      lastModified: currentMeta.lastModified,
+      etag: _strongEtag(response.headers.value(HttpHeaders.etagHeader)),
+      lastModified:
+          _parseDavDate(
+            response.headers.value(HttpHeaders.lastModifiedHeader),
+          ) ??
+          currentMeta.lastModified,
       creationTime: currentMeta.creationTime,
       size: currentMeta.size,
     );
@@ -631,13 +657,13 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
       (await getRemoteMetadata(path)).modified;
 
   @override
-  Future<({bool isDirectory, DateTime? modified})> getRemoteMetadata(
-    String path,
-  ) async {
+  Future<({bool isDirectory, DateTime? modified, String? etag})>
+  getRemoteMetadata(String path) async {
     final properties = await _readProperties(_normalizePath(path), depth: 0);
     return (
       isDirectory: properties?.metadata.isCollection ?? false,
       modified: properties?.metadata.lastModified,
+      etag: properties?.metadata.etag,
     );
   }
 
@@ -751,18 +777,54 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
   }
 
   @override
-  Future<void> uploadFile(String path, Uint8List data) =>
-      _upload(path, data, create: false);
+  Future<void> uploadFile(String path, Uint8List data) async {
+    await uploadVersion(path, data);
+  }
 
   @override
-  Future<void> uploadNewFile(String path, Uint8List data) =>
-      _upload(path, data, create: true);
+  Future<void> uploadNewFile(String path, Uint8List data) async {
+    await uploadVersion(path, data, createOnly: true);
+  }
 
-  Future<void> _upload(
+  @override
+  Future<RemoteFileVersion> uploadVersion(
     String path,
     Uint8List data, {
-    required bool create,
+    bool createOnly = false,
+    RemoteFileVersion? expected,
   }) async {
+    final headers = <String, String>{};
+    if (createOnly || (expected != null && expected.digest == null)) {
+      headers[HttpHeaders.ifNoneMatchHeader] = '*';
+    } else if (expected != null) {
+      final tag = _strongEtag(expected.etag);
+      if (tag != null) {
+        headers[HttpHeaders.ifMatchHeader] = tag;
+      } else {
+        // A digest identifies the opened bytes even if a PUT returned no
+        // validator. Bind the write to a fresh response for those same bytes.
+        final current = await fetchRemoteAsset(path);
+        if (current is! VersionedRemoteFile ||
+            current.version.digest != expected.digest) {
+          throw NetworkException(
+            'Server file changed: $path',
+            type: NetworkErrorType.client,
+            statusCode: HttpStatus.preconditionFailed,
+          );
+        }
+        if (current.version.etag case final etag?) {
+          headers[HttpHeaders.ifMatchHeader] = etag;
+        } else if (current.lastModified case final date?) {
+          headers[HttpHeaders.ifUnmodifiedSinceHeader] = HttpDate.format(date);
+        } else {
+          throw NetworkException(
+            'No validator for $path',
+            type: NetworkErrorType.client,
+            statusCode: HttpStatus.preconditionFailed,
+          );
+        }
+      }
+    }
     final destination = _fullPath(_normalizePath(path));
     final uri = storage.buildUri(path: destination.split('/'));
     final response = await _writeWithParents(
@@ -771,12 +833,16 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
       (method) => createUriRequest(
         uri,
         method: method,
-        headers: create ? const {HttpHeaders.ifNoneMatchHeader: '*'} : null,
+        headers: headers,
         bodyBytes: data,
         timeout: RemoteFileSystem.transferTimeout,
       ),
     );
     await _checkDavWrite(response, 'PUT', path, _successfulUploadStatuses);
+    return RemoteFileVersion.fromBytes(
+      data,
+      etag: _strongEtag(response.headers.value(HttpHeaders.etagHeader)),
+    );
   }
 
   @override

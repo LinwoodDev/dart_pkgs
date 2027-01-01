@@ -193,6 +193,22 @@ mixin GeneralDirectoryFileSystem<T> on GeneralFileSystem {
   ).then((value) => value != null);
   Future<void> deleteAsset(String path);
 
+  /// Rename in place, keeping a file's extension and avoiding collisions.
+  Future<FileSystemEntity<T>?> renameAssetWithName(
+    FileSystemEntity<T> asset,
+    String name,
+  ) async {
+    final path = convertNameToFileSystem(
+      name: name,
+      suffix: asset is FileSystemFile<T> && asset.fileExtension.isNotEmpty
+          ? '.${asset.fileExtension}'
+          : null,
+      directory: asset.location.parent,
+    );
+    if (normalizePath(path) == normalizePath(asset.path)) return asset;
+    return moveAsset(asset.path, await findAvailableName(path));
+  }
+
   Future<FileSystemEntity<T>?> renameAsset(String path, String newName) async {
     path = normalizePath(path);
     if (newName.startsWith('/')) {

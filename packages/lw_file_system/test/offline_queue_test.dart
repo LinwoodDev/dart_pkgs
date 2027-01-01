@@ -90,7 +90,18 @@ void main() {
         'DELETE /removed',
       ]);
       expect(await fs.operationsStream.first, isEmpty);
-      expect(await temp.list().toList(), hasLength(1));
+      final journal = jsonDecode(
+        await File('${temp.path}/cache.sync.json').readAsString(),
+      );
+      expect(journal['operations'], isEmpty);
+      expect(
+        journal['versions'].keys,
+        unorderedEquals(['/A/B/note', '/new/note']),
+      );
+      expect(
+        await File(await fs.getAbsolutePath('/A/B/note')).readAsString(),
+        'edited',
+      );
     },
   );
 

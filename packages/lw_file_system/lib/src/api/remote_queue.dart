@@ -17,15 +17,15 @@ class _SyncQueue {
   final File file;
   final String scope;
   final List<SyncOperation> operations;
+  final versions = <String, RemoteFileVersion>{};
   final changes = BehaviorSubject<List<SyncOperation>>();
   final lock = Lock();
   final downloads = <String, Object>{};
+  final resolving = <String>{};
   Future<void>? running;
   Timer? retry;
 
-  _SyncQueue(this.file, this.scope, this.operations) {
-    notify();
-  }
+  _SyncQueue(this.file, this.scope, this.operations);
 
   static String _scope(RemoteFileSystem fs, [String? variant]) {
     final storage = fs.storage;
@@ -121,16 +121,33 @@ class _SyncQueue {
         );
       }
       final operations = <SyncOperation>[];
+      final queue = _SyncQueue(file, scope, operations);
       var migrating = false;
       if (await file.exists()) {
         final data = jsonDecode(await file.readAsString()) as Map;
         migrating = data['scope'] != scope;
+        if (data['versions'] case final Map versions when !migrating) {
+          for (final entry in versions.entries) {
+            final version = entry.value;
+            queue.versions[entry.key] = RemoteFileVersion(
+              version['digest'],
+              etag: version['etag'],
+            );
+          }
+        }
         for (final op in _entries(fs, data, scope)) {
+          // Previous journals had no revision history. Replaying a blind
+          // overwrite could destroy changes made since the last session.
+          if (data['versions'] == null &&
+              !op.createOnly &&
+              op.type == SyncOperationType.update) {
+            queue.versions[op.path] = const RemoteFileVersion(null);
+          }
           if (op.retryable) op.resetForRetry();
           operations.add(op);
         }
       }
-      final queue = _SyncQueue(file, scope, operations);
+      queue.notify();
       // Commit the new scope atomically before any network request. Never
       // infer additional uploads from the old cache's directory contents.
       if (migrating) await queue.save();
@@ -172,13 +189,17 @@ class _SyncQueue {
   );
 
   Future<void> save() async {
-    if (operations.isEmpty) {
+    if (operations.isEmpty && versions.isEmpty) {
       if (await file.exists()) await file.delete();
     } else {
       await file.parent.create(recursive: true);
       final temp = File('${file.path}.tmp');
       await temp.writeAsString(
-        jsonEncode({'scope': scope, 'operations': operations}),
+        jsonEncode({
+          'scope': scope,
+          'operations': operations,
+          'versions': versions,
+        }),
         flush: true,
       );
       await temp.rename(file.path);
@@ -233,9 +254,20 @@ class _SyncQueue {
     operations.add(op);
   }
 
+  void forgetVersions(String path, [String? destination]) {
+    for (final old
+        in versions.keys.where((key) => _containsPath(path, key)).toList()) {
+      final version = versions.remove(old)!;
+      if (destination != null) {
+        versions[destination + old.substring(path.length)] = version;
+      }
+    }
+  }
+
   // Pending writes read their bytes from the cache. Relocate them with the
   // local file so they run after its MOVE, including children of a directory.
   void relocate(String path, String? destination) {
+    forgetVersions(path, destination);
     // A name introduced by an unsent create or move only exists locally.
     // Do not redirect older operations on a previous item at that name.
     final introduced = operations.lastIndexWhere(

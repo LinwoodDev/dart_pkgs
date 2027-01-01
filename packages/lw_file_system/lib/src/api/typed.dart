@@ -24,6 +24,18 @@ sealed class TypedFileSystem<T> extends GeneralFileSystem {
 
   GeneralFileSystem get fileSystem;
 
+  /// Connections with different display names may share a remote directory.
+  bool sharesStorageWith(TypedFileSystem<Object?> other) {
+    if (identical(fileSystem, other.fileSystem)) return true;
+    final a = remoteSystem, b = other.remoteSystem;
+    if (a == null || b == null || a.storage.username != b.storage.username) {
+      return false;
+    }
+    final uri = a.storage.buildVariantUri(variant: a.config.currentPathVariant);
+    return uri != null &&
+        uri == b.storage.buildVariantUri(variant: b.config.currentPathVariant);
+  }
+
   @override
   Future<Uint8List?> loadAbsolute(String path) => fileSystem.loadAbsolute(path);
 
@@ -172,16 +184,25 @@ class TypedDirectoryFileSystem<T> extends TypedFileSystem<T>
     AssetLocation location,
     Stream<List<int>> bytes, {
     bool create = false,
+    String? baseContentHash,
   }) async {
-    if (create && !location.absolute && onCreate != null) {
+    final remote = remoteSystem;
+    final edit = !create && remote != null && baseContentHash != null;
+    if (!location.absolute && (edit || (create && onCreate != null))) {
       final buffer = await bytes.fold(
         BytesBuilder(copy: false),
         (buffer, chunk) => buffer..add(chunk),
       );
-      return (await createFile(
-        location.path,
-        onDecode(buffer.takeBytes()),
-      )).location;
+      final data = buffer.takeBytes();
+      if (edit) {
+        final path = await remote.saveRevision(
+          location.path,
+          data,
+          baseContentHash: baseContentHash,
+        );
+        return location.copyWith(path: path);
+      }
+      return (await createFile(location.path, onDecode(data))).location;
     }
     final path = await fileSystem.saveFileStream(
       location.path,
@@ -312,7 +333,16 @@ class TypedKeyFileSystem<T> extends TypedFileSystem<T>
   }
 
   @override
-  Future<List<String>> getKeys() => fileSystem.getKeys();
+  Future<List<String>> getKeys({bool excludePending = false}) async {
+    final keys = await fileSystem.getKeys();
+    final remote = remoteSystem;
+    if (!excludePending || remote == null) return keys;
+    final operations = await remote.operationsStream.first;
+    return keys.where((key) {
+      final path = remote.normalizePath(key + config.keySuffix);
+      return !operations.any((op) => op.touches(path));
+    }).toList();
+  }
 
   @override
   Future<bool> hasKey(String key) => fileSystem.hasKey(key);
@@ -395,6 +425,7 @@ class _DisabledTypedDirectoryFileSystem<T> extends TypedDirectoryFileSystem<T> {
     AssetLocation location,
     Stream<List<int>> bytes, {
     bool create = false,
+    String? baseContentHash,
   }) async => _disabledStorage();
 }
 

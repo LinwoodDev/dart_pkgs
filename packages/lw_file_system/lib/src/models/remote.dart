@@ -12,17 +12,30 @@ class SyncFile {
   /// Only set when the server confirmed a collection. Its contents are
   /// synchronized individually, even when it has no modification date.
   final bool? directoryCached;
+  final FileSyncStatus? revisionStatus;
   final AssetLocation location;
   final DateTime? localLastModified, syncedLastModified, remoteLastModified;
 
   const SyncFile({
     required this.isDirectory,
     this.directoryCached,
+    this.revisionStatus,
     required this.location,
     required this.localLastModified,
     required this.syncedLastModified,
     this.remoteLastModified,
   });
+
+  /// Include queued paths such as deletes, even without a cached file.
+  static Map<String, SyncFile?> indexByPath(
+    Iterable<SyncFile> files,
+    Iterable<SyncOperation> operations,
+  ) => {
+    for (final op in operations)
+      if (op.status != SyncOperationStatus.completed)
+        op.destination ?? op.path: null,
+    for (final file in files) file.path: file,
+  };
 
   /// Summarize one filesystem, optionally restricted to a file or subtree.
   /// A missing status means no evidence, or transfers in both directions.
@@ -51,9 +64,12 @@ class SyncFile {
     for (final op in operations) {
       if (op.status == SyncOperationStatus.completed) continue;
       if (target != null && !op.touches(target)) continue;
-      failed |=
-          op.status == SyncOperationStatus.failed ||
-          op.status == SyncOperationStatus.permanentlyFailed;
+      if (op.isConflict) {
+        pending.add(op.path);
+        statuses.add(FileSyncStatus.conflict);
+        continue;
+      }
+      failed |= op.hasError;
       pending.add(op.destination ?? op.path);
       statuses.add(FileSyncStatus.localLatest);
     }
@@ -72,6 +88,7 @@ class SyncFile {
     bool sameModified(DateTime value, DateTime other) =>
         value.difference(other).abs() <= _modifiedTolerance;
 
+    if (revisionStatus case final status?) return status;
     if (directoryCached case final cached?) {
       return cached ? FileSyncStatus.synced : FileSyncStatus.remoteLatest;
     }
@@ -159,6 +176,7 @@ class SyncFile {
     return SyncFile(
       isDirectory: isDirectory ?? this.isDirectory,
       directoryCached: directoryCached,
+      revisionStatus: revisionStatus,
       location: location ?? this.location,
       localLastModified: localLastModified ?? this.localLastModified,
       syncedLastModified: syncedLastModified ?? this.syncedLastModified,

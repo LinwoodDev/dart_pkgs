@@ -14,6 +14,17 @@ import 'package:synchronized/synchronized.dart';
 part 'remote_queue.dart';
 
 extension RemoteStorageIdentity on RemoteStorage {
+  /// Whether a running sync can keep using this storage's configuration.
+  bool hasSameSyncConfiguration(ExternalStorage other) =>
+      other is RemoteStorage &&
+      identifier == other.identifier &&
+      url == other.url &&
+      username == other.username &&
+      certificateSha1 == other.certificateSha1 &&
+      lastSynced == other.lastSynced &&
+      mapEquals(paths, other.paths) &&
+      const DeepCollectionEquality().equals(pinnedPaths, other.pinnedPaths);
+
   /// Local identity independent of mutable settings such as pins and icons.
   /// The display name alone can be reused for a different account.
   String get connectionKey => sha256
@@ -21,6 +32,35 @@ extension RemoteStorageIdentity on RemoteStorage {
         utf8.encode(jsonEncode([identifier, username, url, getBasePath()])),
       )
       .toString();
+}
+
+/// Version of the bytes actually read or acknowledged by the server.
+/// The digest also binds an open editor to its original content.
+class RemoteFileVersion {
+  /// Null only for edits recovered from a journal without a known base.
+  final String? digest;
+  final String? etag;
+
+  const RemoteFileVersion(this.digest, {this.etag});
+
+  factory RemoteFileVersion.fromBytes(Uint8List data, {String? etag}) =>
+      RemoteFileVersion(sha512256.convert(data).toString(), etag: etag);
+
+  Map<String, String> toJson() => {'digest': ?digest, 'etag': ?etag};
+}
+
+class VersionedRemoteFile extends RawFileSystemFile {
+  final RemoteFileVersion version;
+
+  VersionedRemoteFile(
+    super.location, {
+    required Uint8List data,
+    String? etag,
+    super.lastModified,
+    super.creationTime,
+    super.size,
+  }) : version = RemoteFileVersion.fromBytes(data, etag: etag),
+       super(data: data);
 }
 
 /// Types of network errors that can occur
@@ -115,6 +155,15 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
   /// Timeout for file upload/download operations (longer)
   static const Duration transferTimeout = Duration(minutes: 5);
 
+  /// Only a clean cache entry can validate a conditional download.
+  @protected
+  String? cachedEtag(String path) {
+    final queue = _queue;
+    path = normalizePath(path);
+    if (queue == null || queue.covers(path)) return null;
+    return queue.versions[path]?.etag;
+  }
+
   Future<RawFileSystemEntity?> fetchRemoteAsset(
     String path, {
     bool readData = true,
@@ -198,6 +247,18 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
             if (queue.touches(child.path)) child.path: child,
       };
       return asset.withAssets(children.values.toList());
+    }
+    if (!forceRemote && asset is VersionedRemoteFile) {
+      // Unpinned files can be opened without going through _download.
+      final version = asset.version;
+      await queue.lock.synchronized(() async {
+        if (queue.covers(path) ||
+            await File(await getAbsolutePath(path)).exists()) {
+          return;
+        }
+        // There is no local file to restore until this editor saves.
+        queue.versions[path] = version;
+      });
     }
     if (asset != null) return asset;
 
@@ -417,18 +478,31 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
   }
 
   Future<void> deleteCachedContent(String path) async {
+    path = normalizePath(path);
     final queue = await _loadQueue();
     await queue.lock.synchronized(() async {
-      if (queue.touches(normalizePath(path))) return;
+      if (queue.touches(path)) return;
+      queue.downloads.remove(path);
       final file = File(await getAbsolutePath(path));
       if (await file.exists()) await file.delete();
+      if (queue.versions.remove(path) != null) await queue.save();
     });
   }
 
   Future<void> clearCachedContent() async {
-    if ((await _loadQueue()).operations.isNotEmpty) {
-      throw StateError('Cannot clear a cache with pending changes');
-    }
+    final queue = await _loadQueue();
+    await queue.lock.synchronized(() async {
+      if (queue.operations.isNotEmpty) {
+        throw StateError('Cannot clear a cache with pending changes');
+      }
+      queue.downloads.clear();
+      await _deleteCacheDirectory();
+      queue.versions.clear();
+      await queue.save();
+    });
+  }
+
+  Future<void> _deleteCacheDirectory() async {
     var cacheDir = await getDirectory();
     var directory = Directory(cacheDir);
     final exists = await directory.exists();
@@ -507,9 +581,12 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
   Future<DateTime?> getRemoteFileModified(String path) async => null;
 
   @protected
-  Future<({bool isDirectory, DateTime? modified})> getRemoteMetadata(
-    String path,
-  ) async => (isDirectory: false, modified: await getRemoteFileModified(path));
+  Future<({bool isDirectory, DateTime? modified, String? etag})>
+  getRemoteMetadata(String path) async => (
+    isDirectory: false,
+    modified: await getRemoteFileModified(path),
+    etag: null,
+  );
 
   Future<SyncFile> getSyncFile(String path) async {
     path = normalizePath(path);
@@ -519,10 +596,30 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     final local = await FileStat.stat(await getAbsolutePath(path));
     final directory = local.type == FileSystemEntityType.directory;
     final collection = remote?.isDirectory == true;
+    FileSyncStatus? revisionStatus;
+    if (!collection &&
+        local.type == FileSystemEntityType.file &&
+        remote?.etag != null) {
+      final queue = await _loadQueue();
+      final version = queue.versions[path];
+      if (!queue.covers(path) && version?.etag != null) {
+        if (version!.etag == remote!.etag) {
+          revisionStatus = FileSyncStatus.synced;
+        } else {
+          // A different ETag wins over timestamps, even within one second.
+          final bytes = await File(await getAbsolutePath(path)).readAsBytes();
+          revisionStatus =
+              RemoteFileVersion.fromBytes(bytes).digest == version.digest
+              ? FileSyncStatus.remoteLatest
+              : FileSyncStatus.conflict;
+        }
+      }
+    }
 
     return SyncFile(
       isDirectory: collection || directory,
       directoryCached: collection ? directory : null,
+      revisionStatus: revisionStatus,
       location: AssetLocation(remote: storage.identifier, path: path),
       localLastModified: directory
           ? storage.lastSynced
@@ -629,6 +726,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
           .where(
             (op) =>
                 op.status == SyncOperationStatus.pending ||
+                op.isConflict ||
                 op.status == SyncOperationStatus.failed,
           )
           .length ??
@@ -636,7 +734,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
 
   int get failedOperationsCount =>
       _queue?.operations
-          .where((op) => op.status == SyncOperationStatus.permanentlyFailed)
+          .where((op) => !op.isConflict && op.hasPermanentlyFailed)
           .length ??
       0;
 
@@ -648,6 +746,15 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     // A transfer already using the old path must settle before its local
     // bytes can be moved. Regular edits can continue during network I/O.
     while (!await queue.lock.synchronized(() async {
+      if (relocating != null &&
+          queue.operations.any(
+            (op) => op.isConflict && op.touches(relocating),
+          )) {
+        throw FileSystemException(
+          'Resolve the conflict before moving or deleting',
+          relocating,
+        );
+      }
       if (relocating != null &&
           queue.operations.any(
             (op) =>
@@ -694,7 +801,9 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
 
   Future<void> clearFailedOperations() async {
     await _record((queue) async {
-      queue.operations.removeWhere((op) => op.hasPermanentlyFailed);
+      queue.operations.removeWhere(
+        (op) => op.hasPermanentlyFailed && !op.isConflict,
+      );
     });
   }
 
@@ -717,9 +826,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     final queue = await _loadQueue();
     if (reconnect || retryAll) {
       for (final op in queue.operations) {
-        if ((op.status == SyncOperationStatus.failed ||
-                op.hasPermanentlyFailed) &&
-            (retryAll || op.retryable)) {
+        if (op.hasError && (retryAll || op.retryable)) {
           op.resetForRetry();
         }
       }
@@ -758,17 +865,24 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
           ),
         );
         Object? failure;
+        RemoteFileVersion? version;
         try {
-          await _executeOperation(op);
+          version = await _executeOperation(op, queue);
         } catch (error) {
           failure = error;
         }
         await queue.lock.synchronized(() async {
           if (failure == null) {
+            if (version != null) queue.versions[op.path] = version;
             op.markCompleted();
             queue.operations.removeWhere((entry) => identical(entry, op));
           } else {
             final error = failure;
+            op.isConflict =
+                op.type == SyncOperationType.update &&
+                !op.createOnly &&
+                error is NetworkException &&
+                error.statusCode == HttpStatus.preconditionFailed;
             op.markFailed(
               error.toString(),
               recoverable: error is NetworkException && error.isRecoverable,
@@ -776,6 +890,10 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
           }
           await queue.save();
         });
+        if (op.isConflict) {
+          await _loadUploadConflict(queue, op);
+          if (op.status == SyncOperationStatus.completed) failure = null;
+        }
         _syncEventController.add(
           SyncEvent(
             type: failure == null
@@ -799,17 +917,20 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
   }
 
   /// Execute a single sync operation
-  Future<void> _executeOperation(SyncOperation op) async {
+  Future<RemoteFileVersion?> _executeOperation(
+    SyncOperation op,
+    _SyncQueue queue,
+  ) async {
     switch (op.type) {
       case SyncOperationType.update:
         final file = File(await getAbsolutePath(op.path));
         final data = await file.readAsBytes();
-        if (op.createOnly) {
-          await uploadNewFile(op.path, data);
-        } else {
-          await uploadFile(op.path, data);
-        }
-        break;
+        return uploadVersion(
+          op.path,
+          data,
+          createOnly: op.createOnly,
+          expected: op.createOnly ? null : queue.versions[op.path],
+        );
       case SyncOperationType.delete:
         await deleteRemoteAsset(op.path);
         break;
@@ -822,9 +943,29 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
         await createRemoteDirectory(op.path);
         break;
     }
+    return null;
   }
 
   Future<void> uploadFile(String path, Uint8List data);
+
+  /// Send a new revision and return the server's acknowledgement.
+  @protected
+  Future<RemoteFileVersion?> uploadVersion(
+    String path,
+    Uint8List data, {
+    bool createOnly = false,
+    RemoteFileVersion? expected,
+  }) async {
+    if (expected != null) {
+      throw UnsupportedError('Conditional uploads are unavailable');
+    }
+    if (createOnly) {
+      await uploadNewFile(path, data);
+    } else {
+      await uploadFile(path, data);
+    }
+    return null;
+  }
 
   /// Create without overwriting an asset that was unknown while offline.
   Future<void> uploadNewFile(String path, Uint8List data) async {
@@ -845,6 +986,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     ConflictResolution conflictResolution = ConflictResolution.keepBoth,
     bool recursive = true,
   }) async {
+    path = normalizePath(path);
     final progress = _fullSyncProgress;
     if (progress == null) {
       return _syncPath(
@@ -853,7 +995,6 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
         recursive: recursive,
       );
     }
-    path = normalizePath(path);
     if (!progress.visited.add(path)) return [];
     // A queued PUT has already been counted. Its server timestamp may
     // still differ from the offline edit, even in this same sync.
@@ -1032,60 +1173,96 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     ConflictResolution resolution,
   ) async {
     final path = conflict.path;
-    switch (resolution) {
-      case ConflictResolution.keepLocal:
-        await uploadCachedContent(path);
-        return SyncResult(
-          path: path,
-          action: SyncAction.uploaded,
-          success: true,
-          message: const SyncMessage(SyncMessageType.conflictKeptLocal),
-        );
-
-      case ConflictResolution.keepRemote:
-      case ConflictResolution.keepBoth:
-        // Use the server bytes shown to the user. A conditional GET based
-        // on the local edit time can return the very copy being discarded.
-        final bytes = conflict.remoteData;
-        if (bytes == null || conflict.localData == null) {
-          throw FileSystemException('Missing conflict data', path);
-        }
-        final copy = resolution == ConflictResolution.keepBoth
-            ? await createFile(_generateConflictPath(path), conflict.localData!)
-            : null;
-        final queue = await _loadQueue();
-        await queue.lock.synchronized(() async {
-          final current = await getCachedContent(path);
-          if (queue.covers(path) ||
-              current is! RawFileSystemFile ||
-              !listEquals(current.data, conflict.localData)) {
-            throw FileSystemException(
-              'File changed during conflict resolution',
-              path,
-            );
-          }
-          await cacheContent(path, bytes, modified: conflict.remoteModified);
-        });
-        return SyncResult(
-          path: path,
-          action: copy == null ? SyncAction.downloaded : SyncAction.merged,
-          success: true,
-          message: copy == null
-              ? const SyncMessage(SyncMessageType.conflictKeptRemote)
-              : SyncMessage(
-                  SyncMessageType.conflictKeptBoth,
-                  data: {'conflictPath': copy.path},
-                ),
-        );
-
-      case ConflictResolution.skip:
-        return SyncResult(
-          path: path,
-          action: SyncAction.none,
-          success: true,
-          message: const SyncMessage(SyncMessageType.conflictSkipped),
-        );
+    if (resolution == ConflictResolution.skip) {
+      return SyncResult(
+        path: path,
+        action: SyncAction.none,
+        success: true,
+        message: const SyncMessage(SyncMessageType.conflictSkipped),
+      );
     }
+    final queue = await _loadQueue();
+    final pending = queue.operations.firstWhereOrNull(
+      (op) => op.isConflict && op.path == path,
+    );
+    Future<void> validate() async {
+      final current = await getCachedContent(path);
+      if (current is! RawFileSystemFile ||
+          !listEquals(current.data, conflict.localData) ||
+          (pending != null &&
+              !queue.operations.any((op) => identical(op, pending))) ||
+          queue.operations.any(
+            (op) =>
+                op.touches(path) &&
+                (pending == null ||
+                    op.type != SyncOperationType.update ||
+                    op.path != path),
+          )) {
+        throw FileSystemException(
+          'File changed during conflict resolution',
+          path,
+        );
+      }
+    }
+
+    await queue.lock.synchronized(validate);
+    RemoteFileVersion? version = conflict.remoteVersion;
+    RawFileSystemFile? copy;
+    if (resolution == ConflictResolution.keepLocal) {
+      version = await uploadVersion(
+        path,
+        conflict.localData!,
+        expected: version,
+      );
+    } else {
+      if (conflict.remoteData == null) {
+        throw FileSystemException('Missing server copy', path);
+      }
+      if (resolution == ConflictResolution.keepBoth) {
+        // Confirm the protected copy before replacing the local original.
+        copy = await createFile(
+          _generateConflictPath(path),
+          conflict.localData!,
+          forceSync: true,
+        );
+      }
+    }
+    await queue.lock.synchronized(() async {
+      await validate();
+      if (resolution != ConflictResolution.keepLocal) {
+        await cacheContent(
+          path,
+          conflict.remoteData!,
+          modified: conflict.remoteModified,
+        );
+      }
+      if (version != null) queue.versions[path] = version;
+      if (pending != null) {
+        queue.operations.removeWhere(
+          (op) => op.path == path && op.type == SyncOperationType.update,
+        );
+      }
+      await queue.save();
+    });
+    if (resolution == ConflictResolution.keepLocal) {
+      return SyncResult(
+        path: path,
+        action: SyncAction.uploaded,
+        success: true,
+        message: const SyncMessage(SyncMessageType.conflictKeptLocal),
+      );
+    }
+    return SyncResult(
+      path: path,
+      action: copy == null ? SyncAction.downloaded : SyncAction.merged,
+      success: true,
+      message: copy == null
+          ? const SyncMessage(SyncMessageType.conflictKeptRemote)
+          : SyncMessage(
+              SyncMessageType.conflictKeptBoth,
+              data: {'conflictPath': copy.path},
+            ),
+    );
   }
 
   /// Generate a conflict path with timestamp
@@ -1155,6 +1332,10 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
       }
       for (final op in queue.operations.toList()) {
         if (paths != null && !pathsToSync.any(op.touches)) continue;
+        if (op.isConflict && !_pendingConflicts.containsKey(op.path)) {
+          await _loadUploadConflict(queue, op);
+          if (op.status == SyncOperationStatus.completed) continue;
+        }
         allResults.add(
           SyncResult(
             path: op.destination ?? op.path,
@@ -1196,38 +1377,96 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     );
   }
 
+  // Compare the actual remote bytes, never a conditional GET or a local
+  // fallback. A 412 can also mean that the first PUT lost its acknowledgement.
+  Future<SyncConflict?> _compareCopies(
+    _SyncQueue queue,
+    String path, {
+    SyncFile? file,
+    SyncOperation? upload,
+  }) async {
+    final remote = await fetchRemoteAsset(path);
+    if (remote is! RawFileSystemFile || remote.data == null) {
+      throw FileSystemException('Cannot read the server copy', path);
+    }
+    final version = remote is VersionedRemoteFile ? remote.version : null;
+    final modified = remote.lastModified ?? file?.remoteLastModified;
+    return queue.lock.synchronized(() async {
+      if (upload == null
+          ? queue.covers(path)
+          : !queue.operations.any((op) => identical(op, upload))) {
+        return null;
+      }
+      final local = await getCachedContent(path);
+      if (local is! RawFileSystemFile ||
+          local.data == null ||
+          (file != null && local.lastModified != file.localLastModified)) {
+        return null;
+      }
+      if (!listEquals(local.data, remote.data)) {
+        return SyncConflict(
+          path: path,
+          localData: local.data,
+          remoteData: remote.data,
+          remoteVersion: version,
+          localModified: local.lastModified,
+          remoteModified: modified,
+          lastSynced: file?.syncedLastModified ?? storage.lastSynced,
+        );
+      }
+      if (modified != null) {
+        await File(await getAbsolutePath(path)).setLastModified(modified);
+      }
+      if (version != null) queue.versions[path] = version;
+      if (upload != null) {
+        upload.markCompleted();
+        queue.operations.removeWhere((op) => identical(op, upload));
+        _pendingConflicts.remove(path);
+      }
+      if (version != null || upload != null) await queue.save();
+      return null;
+    });
+  }
+
+  Future<void> _loadUploadConflict(_SyncQueue queue, SyncOperation op) async {
+    final path = op.path;
+    if (!isOnline) return;
+    try {
+      final conflict = await _compareCopies(queue, path, upload: op);
+      if (conflict != null) _reportConflict(conflict);
+    } catch (error) {
+      // The persisted operation remains blocked until both copies can be read.
+      _syncEventController.add(
+        SyncEvent(
+          type: SyncEventType.error,
+          path: path,
+          message: SyncMessage(SyncMessageType.syncFailed, error: error),
+        ),
+      );
+    }
+  }
+
+  void _reportConflict(SyncConflict conflict) {
+    _pendingConflicts[conflict.path] = conflict;
+    _conflictController.add(conflict);
+    _progressController.add(
+      _progressController.value.copyWith(
+        pendingConflicts: _pendingConflicts.length,
+      ),
+    );
+  }
+
   /// Handle a conflict, using the resolver callback if available
   Future<SyncResult?> _handleConflictWithResolver(
     String path,
     SyncFile syncFile,
     ConflictResolution defaultResolution,
   ) async {
-    // A conditional GET may return the local copy when its clock is ahead.
-    // Compare the actual server response before asking about a conflict.
-    final queue = await _loadQueue();
-    final remote = await fetchRemoteAsset(path);
-    final remoteModified = remote?.lastModified ?? syncFile.remoteLastModified!;
-    final conflict = await queue.lock.synchronized(() async {
-      if (queue.covers(path)) return null;
-      final local = await getCachedContent(path);
-      if (local is! RawFileSystemFile ||
-          local.lastModified != syncFile.localLastModified) {
-        return null;
-      }
-      final bytes = remote is RawFileSystemFile ? remote.data : null;
-      if (bytes != null && listEquals(local.data, bytes)) {
-        await File(await getAbsolutePath(path)).setLastModified(remoteModified);
-        return null;
-      }
-      return SyncConflict(
-        path: path,
-        localData: local.data,
-        remoteData: bytes,
-        localModified: local.lastModified,
-        remoteModified: remoteModified,
-        lastSynced: syncFile.syncedLastModified,
-      );
-    });
+    final conflict = await _compareCopies(
+      await _loadQueue(),
+      path,
+      file: syncFile,
+    );
     if (conflict == null) {
       return SyncResult(path: path, action: SyncAction.none, success: true);
     }
@@ -1239,19 +1478,9 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     if (onConflict != null) {
       final resolution = await onConflict!(conflict);
       return _resolveConflict(conflict, resolution);
-    } else {
-      // Queue the conflict for manual resolution
-      _pendingConflicts[path] = conflict;
-      _conflictController.add(conflict);
-
-      _progressController.add(
-        _progressController.value.copyWith(
-          pendingConflicts: _pendingConflicts.length,
-        ),
-      );
-
-      return null; // Conflict queued, not resolved yet
     }
+    _reportConflict(conflict);
+    return null;
   }
 
   /// Resolve a pending conflict with the specified resolution
@@ -1259,26 +1488,42 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     String path,
     ConflictResolution resolution,
   ) async {
-    final conflict = _pendingConflicts.remove(path);
-    if (conflict == null) {
-      return SyncResult(
-        path: path,
-        action: SyncAction.none,
-        success: false,
-        message: const SyncMessage(SyncMessageType.noPendingConflict),
-      );
+    path = normalizePath(path);
+    final queue = await _loadQueue();
+    if (!queue.resolving.add(path)) {
+      throw StateError('Already resolving $path');
     }
-
-    SyncResult? result;
+    final op = queue.operations.firstWhereOrNull(
+      (op) => op.isConflict && op.path == path,
+    );
     try {
-      result = await _resolveConflict(conflict, resolution);
-      return result;
-    } finally {
-      // The path is reserved during the transfer. Keep it retryable if
-      // the transfer fails, without replacing a newer conflict.
-      if (result?.success != true || resolution == ConflictResolution.skip) {
-        _pendingConflicts.putIfAbsent(path, () => conflict);
+      if (op != null && !_pendingConflicts.containsKey(path)) {
+        await _loadUploadConflict(queue, op);
       }
+      final conflict = _pendingConflicts[path];
+      if (conflict == null) {
+        return SyncResult(
+          path: path,
+          action: SyncAction.none,
+          success: op?.status == SyncOperationStatus.completed,
+          message: const SyncMessage(SyncMessageType.noPendingConflict),
+        );
+      }
+      final result = await _resolveConflict(conflict, resolution);
+      if (result.success &&
+          resolution != ConflictResolution.skip &&
+          identical(_pendingConflicts[path], conflict)) {
+        _pendingConflicts.remove(path);
+      }
+      return result;
+    } on NetworkException catch (error) {
+      // A third writer may have changed the revision shown in the dialog.
+      if (op != null && error.statusCode == HttpStatus.preconditionFailed) {
+        await _loadUploadConflict(queue, op);
+      }
+      rethrow;
+    } finally {
+      queue.resolving.remove(path);
       _progressController.add(
         _progressController.value.copyWith(
           pendingConflicts: _pendingConflicts.length,
@@ -1319,8 +1564,12 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
           await cacheContent(
             path,
             asset.data!,
-            modified: modified ?? asset.lastModified,
+            modified: asset.lastModified ?? modified,
           );
+          if (asset is VersionedRemoteFile) {
+            queue.versions[path] = asset.version;
+            await queue.save();
+          }
         }
         return asset;
       });
@@ -1341,19 +1590,19 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
         await pullFromRemote(child.path, recursive: true);
       }
 
-      final localDir = Directory(absolutePath);
-      if (await localDir.exists()) {
-        final localFiles = localDir.listSync();
-        for (final file in localFiles) {
-          final fileName = p.basename(file.path);
-          final childPath = normalizePath(p.url.join(path, fileName));
-
-          if (!remotePaths.contains(childPath) &&
-              !(await _loadQueue()).touches(childPath)) {
-            await file.delete(recursive: true);
-          }
+      final queue = await _loadQueue();
+      await queue.lock.synchronized(() async {
+        final localDir = Directory(absolutePath);
+        if (!await localDir.exists()) return;
+        final before = queue.versions.length;
+        await for (final file in localDir.list()) {
+          final child = normalizePath(p.url.join(path, p.basename(file.path)));
+          if (remotePaths.contains(child) || queue.touches(child)) continue;
+          await file.delete(recursive: true);
+          queue.forgetVersions(child);
         }
-      }
+        if (queue.versions.length != before) await queue.save();
+      });
     }
   }
 
@@ -1405,8 +1654,40 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     return files;
   }
 
+  Future<void> _writeThrough(
+    String path,
+    Uint8List data, {
+    bool createOnly = false,
+  }) async {
+    final queue = await _loadQueue();
+    if (queue.covers(path)) throw StateError('Pending changes to $path');
+    final version = await uploadVersion(
+      path,
+      data,
+      createOnly: createOnly,
+      expected: createOnly ? null : queue.versions[path],
+    );
+    await queue.lock.synchronized(() async {
+      if (queue.covers(path)) throw StateError('Concurrent edit of $path');
+      queue.downloads.remove(path);
+      await cacheContent(path, data);
+      if (version != null) {
+        queue.versions[path] = version;
+        await queue.save();
+      }
+    });
+  }
+
   Future<void> uploadCachedContent(String path) async {
-    final content = await getCachedContent(path, includeDirectories: true);
+    path = normalizePath(path);
+    final queue = await _loadQueue();
+    final (content, expected) = await queue.lock.synchronized(() async {
+      if (queue.covers(path)) throw StateError('Pending changes to $path');
+      return (
+        await getCachedContent(path, includeDirectories: true),
+        queue.versions[path],
+      );
+    });
     if (content == null) {
       throw FileSystemException('No cached content to upload', path);
     }
@@ -1415,7 +1696,14 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
       if (data == null) {
         throw FileSystemException('No cached file data to upload', path);
       }
-      await uploadFile(path, data);
+      final version = await uploadVersion(path, data, expected: expected);
+      if (version != null) {
+        await queue.lock.synchronized(() async {
+          if (queue.versions[path] != expected) return;
+          queue.versions[path] = version;
+          await queue.save();
+        });
+      }
     } else if (content is RawFileSystemDirectory) {
       await createRemoteDirectory(path);
     }
@@ -1430,8 +1718,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     path = normalizePath(path);
     if (forceSync) {
       path = await findAvailableName(path);
-      await uploadNewFile(path, data);
-      await cacheContent(path, data);
+      await _writeThrough(path, data, createOnly: true);
     } else {
       await _record((queue) async {
         path = await findAvailableName(path);
@@ -1457,20 +1744,57 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
   }) async {
     path = normalizePath(path);
     if (forceSync) {
-      if (createOnly) {
-        await uploadNewFile(path, data);
-      } else {
-        await uploadFile(path, data);
+      await _writeThrough(path, data, createOnly: createOnly);
+    } else {
+      await saveRevision(path, data, createOnly: createOnly);
+    }
+  }
+
+  /// Save an edit based on the SHA-512/256 digest of the bytes opened.
+  /// If a different editor has unsent changes, keep the new edit separately
+  /// and return its actual path so subsequent saves stay on that copy.
+  Future<String> saveRevision(
+    String path,
+    Uint8List data, {
+    String? baseContentHash,
+    bool createOnly = false,
+  }) async {
+    path = normalizePath(path);
+    await _record((queue) async {
+      if (baseContentHash != null && !createOnly) {
+        if (queue.operations.any(
+          (op) => op.type == SyncOperationType.update && op.path == path,
+        )) {
+          final current = await File(await getAbsolutePath(path)).readAsBytes();
+          if (RemoteFileVersion.fromBytes(current).digest != baseContentHash &&
+              !listEquals(current, data)) {
+            path = await findAvailableName(_generateConflictPath(path));
+            createOnly = true;
+          }
+        } else if (queue.versions[path]?.digest != baseContentHash) {
+          // A background sync can replace the cache while the editor is open.
+          queue.versions[path] = RemoteFileVersion(baseContentHash);
+        }
       }
       await cacheContent(path, data);
-    } else {
-      await _record((queue) async {
-        await cacheContent(path, data);
-        queue.add(
-          SyncOperation(SyncOperationType.update, path, createOnly: createOnly),
+      queue.add(
+        SyncOperation(SyncOperationType.update, path, createOnly: createOnly),
+      );
+      if (_pendingConflicts[path] case final conflict?) {
+        _reportConflict(
+          SyncConflict(
+            path: path,
+            localData: data,
+            localModified: await getCachedFileModified(path),
+            remoteData: conflict.remoteData,
+            remoteVersion: conflict.remoteVersion,
+            remoteModified: conflict.remoteModified,
+            lastSynced: conflict.lastSynced,
+          ),
         );
-      });
-    }
+      }
+    });
+    return path;
   }
 
   @override
@@ -1560,40 +1884,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     );
   }
 
-  Future<void> cache(String path) async {
-    final asset = await getAsset(path);
-    if (asset is RawFileSystemDirectory) {
-      final absolutePath = await getAbsolutePath(path);
-      if (!await Directory(absolutePath).exists()) {
-        await Directory(absolutePath).create(recursive: true);
-
-        final remotePaths = <String>{};
-        for (final child in asset.assets) {
-          remotePaths.add(normalizePath(child.path));
-          await cache(child.path);
-        }
-
-        final localDir = Directory(absolutePath);
-        if (await localDir.exists()) {
-          final localFiles = localDir.listSync();
-          for (final file in localFiles) {
-            final fileName = p.basename(file.path);
-            final childPath = normalizePath(p.url.join(path, fileName));
-
-            if (!remotePaths.contains(childPath) &&
-                !(await _loadQueue()).touches(childPath)) {
-              await file.delete(recursive: true);
-            }
-          }
-        }
-      } else {
-        await pullFromRemote(path, recursive: true);
-      }
-    } else if (asset is RawFileSystemFile) {
-      final data = asset.data;
-      if (data != null) await cacheContent(path, data);
-    }
-  }
+  Future<void> cache(String path) => pullFromRemote(path);
 }
 
 enum SyncOperationType { update, delete, move, createDir }
@@ -1651,6 +1942,7 @@ class SyncOperation {
   final SyncPriority priority;
   final bool createOnly;
   bool retryable;
+  bool isConflict;
 
   Iterable<String> get paths => [path, ?destination];
   bool touches(String other) => paths.any(
@@ -1672,6 +1964,7 @@ class SyncOperation {
     this.priority = SyncPriority.normal,
     this.createOnly = false,
     this.retryable = true,
+    this.isConflict = false,
     this.retryCount = 0,
     this.lastAttempt,
     this.status = SyncOperationStatus.pending,
@@ -1694,7 +1987,11 @@ class SyncOperation {
     return DateTime.now().difference(lastAttempt!) >= retryDelay;
   }
 
-  /// Check if this operation has permanently failed
+  /// A conflict requires a choice, not a transfer retry.
+  bool get hasError =>
+      !isConflict &&
+      (status == SyncOperationStatus.failed || hasPermanentlyFailed);
+
   bool get hasPermanentlyFailed =>
       retryCount >= maxRetries ||
       status == SyncOperationStatus.permanentlyFailed;
@@ -1738,6 +2035,7 @@ class SyncOperation {
     'priority': priority.toString(),
     if (createOnly) 'createOnly': true,
     if (!retryable) 'retryable': false,
+    if (isConflict) 'conflict': true,
     'retryCount': retryCount,
     if (lastAttempt != null) 'lastAttempt': lastAttempt!.toIso8601String(),
     'status': status.toString(),
@@ -1751,6 +2049,7 @@ class SyncOperation {
       destination: json['destination'],
       createOnly: json['createOnly'] ?? false,
       retryable: json['retryable'] ?? true,
+      isConflict: json['conflict'] ?? false,
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'])
           : DateTime.now(),
@@ -1913,6 +2212,11 @@ class SyncResult {
     this.message,
   });
 
+  String get failureDescription {
+    final reason = error ?? message?.error ?? message?.type.name;
+    return reason == null ? path : '$path: $reason';
+  }
+
   @override
   String toString() =>
       'SyncResult(path: $path, action: $action, success: $success${error != null ? ', error: $error' : ''})';
@@ -1973,6 +2277,7 @@ class SyncConflict {
 
   /// Remote file data (if available)
   final Uint8List? remoteData;
+  final RemoteFileVersion? remoteVersion;
 
   /// When the local file was last modified
   final DateTime? localModified;
@@ -1987,6 +2292,7 @@ class SyncConflict {
     required this.path,
     this.localData,
     this.remoteData,
+    this.remoteVersion,
     this.localModified,
     this.remoteModified,
     this.lastSynced,

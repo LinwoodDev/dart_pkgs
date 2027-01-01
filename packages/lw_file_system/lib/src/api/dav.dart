@@ -98,6 +98,18 @@ List<int> _readDavStatusCodes(XmlElement element) {
   return statusCodes;
 }
 
+// Servers may escape more characters than Dart does in request paths.
+// Normalize each segment separately so encoded separators stay encoded.
+String? _davHrefPath(String href) {
+  final path = Uri.tryParse(href)?.path;
+  if (path == null || !path.contains('%')) return path;
+  try {
+    return Uri(pathSegments: path.split('/').map(Uri.decodeComponent)).path;
+  } on FormatException {
+    return null;
+  }
+}
+
 class _DavResponse {
   final String? path;
   final List<XmlElement> successfulProps;
@@ -136,7 +148,7 @@ class _DavResponse {
     final hasSuccessfulStatus = statusCodes.any(_isSuccessfulStatus);
     final hasResponseStatus = statusCodes.isNotEmpty;
     return _DavResponse(
-      path: href == null ? null : Uri.tryParse(href)?.path,
+      path: href == null ? null : _davHrefPath(href),
       successfulProps: successfulProps,
       isSuccessful: hasResponseStatus
           ? hasSuccessfulStatus

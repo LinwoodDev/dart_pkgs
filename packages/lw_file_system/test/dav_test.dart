@@ -709,6 +709,40 @@ void main() {
     },
   );
 
+  test('Nextcloud hrefs match once-encoded path segments', () async {
+    const names = {
+      "a'b": 'a%27b',
+      'R&D': 'R%26D',
+      'a+b': 'a%2bb',
+      'a,b': 'a%2Cb',
+      'a=b': 'a%3db',
+      'R%26D': 'R%2526D',
+    };
+    server.listen((request) async {
+      final name = request.uri.pathSegments.last;
+      if (request.method == 'PROPFIND') {
+        request.response
+          ..statusCode = HttpStatus.multiStatus
+          ..write(
+            '<d:multistatus xmlns:d="DAV:"><d:response>'
+            '<d:href>https://cloud.example/N%2b/${names[name]}</d:href>'
+            '<d:prop><d:resourcetype/></d:prop></d:response></d:multistatus>',
+          );
+      } else {
+        request.response.write(name);
+      }
+      await request.response.close();
+    });
+    final fs = createFileSystem();
+    addTearDown(() => fs.client.close(force: true));
+    for (final name in names.keys) {
+      final path = '/N+/$name';
+      expect(await fs.hasAsset(path), isTrue, reason: path);
+      await fs.pullFromRemote(path);
+      expect(await File(await fs.getAbsolutePath(path)).readAsString(), name);
+    }
+  });
+
   test('metadata can be split across successful propstats', () async {
     final handling = server.forEach((request) async {
       request.response

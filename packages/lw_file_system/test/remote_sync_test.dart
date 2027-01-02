@@ -208,6 +208,15 @@ void main() {
       expect(fileSystem.fetchCount, 1);
     });
 
+    test('forced reads preserve remote absence despite cached files', () async {
+      const file = '/missing/cached.bfly';
+      await fileSystem.cacheContent(file, Uint8List.fromList([1]));
+      for (final path in ['/missing', file]) {
+        expect(await fileSystem.readAsset(path, forceRemote: true), isNull);
+        expect(await fileSystem.readAsset(path), isNotNull);
+      }
+    });
+
     test('forced reads probe the remote after going offline', () async {
       await fileSystem.cacheContent(
         'projects/cached.bfly',

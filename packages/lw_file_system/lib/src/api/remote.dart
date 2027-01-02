@@ -261,6 +261,12 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
       });
     }
     if (asset != null) return asset;
+    // A transfer must distinguish a missing server resource from a cached
+    // file or a directory containing only some of the original children.
+    if (forceRemote) {
+      if (error != null) throw error;
+      return null;
+    }
 
     // Try to recover from cache (directories)
     final cachedDir = await getCachedContent(
@@ -268,10 +274,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
       includeDirectories: true,
       readData: readData,
     );
-    if (cachedDir != null) {
-      if (forceRemote && error != null) throw error;
-      return cachedDir;
-    }
+    if (cachedDir != null) return cachedDir;
 
     if (error != null) throw error;
 

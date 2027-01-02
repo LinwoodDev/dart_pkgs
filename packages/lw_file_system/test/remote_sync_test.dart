@@ -213,8 +213,86 @@ void main() {
       await fileSystem.cacheContent(file, Uint8List.fromList([1]));
       for (final path in ['/missing', file]) {
         expect(await fileSystem.readAsset(path, forceRemote: true), isNull);
-        expect(await fileSystem.readAsset(path), isNotNull);
+        expect(
+          await fileSystem.getCachedContent(path, includeDirectories: true),
+          isNotNull,
+        );
       }
+    });
+
+    test(
+      'full sync recovers after a failed read without a network event',
+      () async {
+        fileSystem.fetchError = const NetworkException(
+          'Offline',
+          type: NetworkErrorType.connection,
+        );
+        await expectLater(
+          fileSystem.readAsset('/'),
+          throwsA(isA<NetworkException>()),
+        );
+        await fileSystem.updateFile('/unlisted', Uint8List.fromList([1]));
+        expect(
+          (await fileSystem.fullSync(paths: [])).isFullySuccessful,
+          isFalse,
+        );
+        expect(await fileSystem.operationsStream.first, hasLength(1));
+        fileSystem.fetchError = null;
+        expect(
+          (await fileSystem.fullSync(paths: [])).isFullySuccessful,
+          isTrue,
+        );
+        expect(fileSystem.isOnline, isTrue);
+        expect(await fileSystem.operationsStream.first, isEmpty);
+        expect(
+          (await fileSystem.fetchRemoteAsset('/unlisted') as RawFileSystemFile)
+              .data,
+          [1],
+        );
+      },
+    );
+
+    test(
+      'eviction removes clean descendants and keeps pins and pending edits',
+      () async {
+        fileSystem.setOnlineStatus(false);
+        final data = Uint8List.fromList([1]);
+        await fileSystem.cacheContent('/folder/nested/clean', data);
+        await fileSystem.cacheContent('/folder/other', data);
+        await fileSystem.cacheContent('/projects/pinned', data);
+        await fileSystem.updateFile('/folder/nested/edit', data);
+        await fileSystem.deleteCachedContent('/folder');
+        expect(
+          await fileSystem.getCachedContent('/folder/nested/clean'),
+          isNull,
+        );
+        expect(await fileSystem.getCachedContent('/folder/other'), isNull);
+        await fileSystem.deleteCachedContent('/');
+        await fileSystem.deleteCachedContent('/projects');
+        expect(
+          await fileSystem.getCachedContent('/projects/pinned'),
+          isNotNull,
+        );
+        expect(
+          await fileSystem.getCachedContent('/folder/nested/edit'),
+          isNotNull,
+        );
+        expect(
+          (await fileSystem.operationsStream.first).single.path,
+          '/folder/nested/edit',
+        );
+      },
+    );
+
+    test('a failed unpinned refresh preserves the offline copy', () async {
+      await fileSystem.cacheContent('/unlisted', Uint8List.fromList([1]));
+      fileSystem.fetchError = const NetworkException('Offline');
+      expect(
+        (await fileSystem.readAsset('/unlisted') as RawFileSystemFile).data,
+        [1],
+      );
+      expect(fileSystem.fetchCount, 1);
+      expect(fileSystem.isOnline, isFalse);
     });
 
     test('forced reads probe the remote after going offline', () async {

@@ -186,9 +186,23 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
         includeDirectories: true,
       );
     }
-    final cached = await getCachedContent(path, readData: readData);
+    final revalidate = !forceRemote && isOnline && !isPathPinned(path);
+    final cached = await getCachedContent(
+      path,
+      readData: readData && !revalidate,
+    );
     if (cached != null && !forceRemote) {
-      return cached;
+      if (!revalidate) return cached;
+      // An unpinned file can still be cached after a local save. Validate it
+      // on open and use the same guarded cache update as a background sync.
+      try {
+        if (!readData) {
+          return await readAsset(path, readData: false, forceRemote: true);
+        }
+        return await _download(path, forRead: true);
+      } on NetworkException {
+        return getCachedContent(path, readData: readData);
+      }
     }
 
     NetworkException? error;
@@ -220,6 +234,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
         if (cached != null) return cached;
       } on NetworkException catch (e) {
         setOnlineStatus(false);
+        _probeOnSync = true;
         error = e;
       }
     } else {
@@ -484,11 +499,33 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     path = normalizePath(path);
     final queue = await _loadQueue();
     await queue.lock.synchronized(() async {
-      if (queue.touches(path)) return;
-      queue.downloads.remove(path);
-      final file = File(await getAbsolutePath(path));
-      if (await file.exists()) await file.delete();
-      if (queue.versions.remove(path) != null) await queue.save();
+      final root = await getDirectory();
+      bool retained(String key) => queue.covers(key) || isPathPinned(key);
+      bool remove(String key) => _containsPath(path, key) && !retained(key);
+      queue.downloads.removeWhere((key, _) => remove(key));
+      Future<void> evict(String key, String absolute) async {
+        if (retained(key)) return;
+        final type = await FileSystemEntity.type(absolute, followLinks: false);
+        if (type == FileSystemEntityType.directory) {
+          final directory = Directory(absolute);
+          await for (final entry in directory.list(followLinks: false)) {
+            await evict(
+              normalizePath(p.relative(entry.path, from: root)),
+              entry.path,
+            );
+          }
+          if (key != '/' && await directory.list().isEmpty) {
+            await directory.delete();
+          }
+        } else if (type == FileSystemEntityType.file) {
+          await File(absolute).delete();
+        }
+      }
+
+      await evict(path, await getAbsolutePath(path));
+      final before = queue.versions.length;
+      queue.versions.removeWhere((key, _) => remove(key));
+      if (queue.versions.length != before) await queue.save();
     });
   }
 
@@ -664,6 +701,8 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
 
   bool _isPaused = false;
   bool _isOnline = true;
+  // A failed request can recover without a platform connectivity event.
+  bool _probeOnSync = false;
 
   /// Stream controller for sync events
   final _syncEventController = BehaviorSubject<SyncEvent>();
@@ -787,6 +826,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
   }
 
   void setOnlineStatus(bool online) {
+    _probeOnSync = false;
     if (online == _isOnline) return;
     _isOnline = online;
     _syncEventController.add(
@@ -1321,6 +1361,21 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
                 (paths == null || pathsToSync.any(op.touches)),
           )
           .toList();
+      if (_probeOnSync && !_isPaused) {
+        try {
+          await readAsset('/', readData: false, forceRemote: true);
+        } on NetworkException catch (error) {
+          allResults.add(
+            SyncResult(
+              path: '/',
+              action: SyncAction.none,
+              success: false,
+              error: error.toString(),
+            ),
+          );
+          progress.errors++;
+        }
+      }
       await _drain(reconnect: true);
       for (final op in uploads) {
         if (op.status != SyncOperationStatus.completed ||
@@ -1554,15 +1609,26 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
   Future<RawFileSystemEntity?> _download(
     String path, {
     DateTime? modified,
+    bool forRead = false,
   }) async {
     path = normalizePath(path);
     final queue = await _loadQueue();
-    if (queue.covers(path)) return null;
+    // An edit can supersede an in-flight download. An open request should
+    // see those newer bytes rather than interpret cancellation as deletion.
+    Future<RawFileSystemEntity?> superseded() async =>
+        forRead ? getCachedContent(path) : null;
+    if (queue.covers(path)) return superseded();
     final token = queue.downloads[path] = Object();
     try {
       final asset = await readAsset(path, forceRemote: true);
       return await queue.lock.synchronized(() async {
-        if (queue.downloads[path] != token || queue.covers(path)) return null;
+        if (queue.covers(path)) return superseded();
+        if (queue.downloads[path] != token) {
+          // A second GET is still running. Its cache entry still contains
+          // the old bytes, so return this response without writing it.
+          if (forRead && queue.downloads.containsKey(path)) return asset;
+          return superseded();
+        }
         if (asset is RawFileSystemFile && !asset.cached && asset.data != null) {
           await cacheContent(
             path,

@@ -501,12 +501,8 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
         path.split('/'),
         method: 'GET',
         headers: {
-          if (knownTag != null)
-            HttpHeaders.ifNoneMatchHeader: knownTag
-          else
-            HttpHeaders.ifModifiedSinceHeader: HttpDate.format(
-              currentLastModified,
-            ),
+          // A local write timestamp cannot validate server bytes.
+          HttpHeaders.ifNoneMatchHeader: ?knownTag,
         },
         timeout: RemoteFileSystem.transferTimeout,
       );
@@ -550,7 +546,8 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     final properties = await _readProperties(path, depth: 1);
     if (properties == null) return null;
     final currentMeta = properties.metadata;
-    if (!currentMeta.isCollection &&
+    if (!readData &&
+        !currentMeta.isCollection &&
         knownTag == null &&
         _matchesDavMetadata(
           currentMeta,
@@ -601,11 +598,14 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
                 final isUpToDate =
                     cached is RawFileSystemFile &&
                     (cached.data != null || !readData) &&
-                    _matchesDavMetadata(
-                      meta,
-                      size: cached.size,
-                      lastModified: cached.lastModified,
-                    );
+                    (meta.etag != null
+                        ? cachedEtag(childPath) == meta.etag
+                        : !readData &&
+                              _matchesDavMetadata(
+                                meta,
+                                size: cached.size,
+                                lastModified: cached.lastModified,
+                              ));
                 return RawFileSystemFile(
                   AssetLocation(remote: storage.identifier, path: childPath),
                   data: isUpToDate && readData ? cached.data : null,

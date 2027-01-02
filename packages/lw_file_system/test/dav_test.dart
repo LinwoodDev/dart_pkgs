@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -44,7 +45,7 @@ void main() {
         passwordStorage: passwordStorage,
         storeName: 'test_store',
         variant: variant,
-        getDirectory: (_) async => tempDir.path,
+        getDirectory: (_) async => '${tempDir.path}/cache',
         database: 'test_db',
         databaseVersion: 1,
       ),
@@ -117,6 +118,165 @@ void main() {
       expect(methods.where((m) => m == 'GET'), hasLength(2));
       await server.close();
       await handling;
+    },
+  );
+
+  test(
+    'sync reaches a restarted server after a broken listing request',
+    () async {
+      final fs = createFileSystem();
+      addTearDown(fs.client.close);
+      server.listen((request) async {
+        final data = await utf8.decoder.bind(request).join();
+        methods.add('${request.method} ${request.uri.path}');
+        if (methods.length == 1) {
+          final socket = await request.response.detachSocket(
+            writeHeaders: false,
+          );
+          socket.destroy();
+          return;
+        }
+        if (request.method == 'PROPFIND') {
+          request.response.statusCode = HttpStatus.multiStatus;
+          request.response.write(
+            '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/</d:href>'
+            '<d:prop><d:resourcetype><d:collection/></d:resourcetype>'
+            '</d:prop></d:response></d:multistatus>',
+          );
+        } else {
+          expect(data, 'edit');
+          request.response.statusCode = HttpStatus.created;
+        }
+        await request.response.close();
+      });
+      await expectLater(
+        fs.readAsset('/folder'),
+        throwsA(isA<NetworkException>()),
+      );
+      expect(fs.isOnline, isFalse);
+      await fs.updateFile('/note', utf8.encode('edit'));
+      expect((await fs.fullSync()).isFullySuccessful, isTrue);
+      expect(fs.isOnline, isTrue);
+      expect(methods, ['PROPFIND /folder', 'PROPFIND /', 'PUT /note']);
+    },
+  );
+
+  test(
+    'opening a note during a local edit returns the new pending bytes',
+    () async {
+      final fs = createFileSystem()..pauseSync();
+      addTearDown(fs.client.close);
+      final started = Completer<void>();
+      final resume = Completer<void>();
+      server.listen((request) async {
+        started.complete();
+        await resume.future;
+        request.response.write('old');
+        await request.response.close();
+      });
+      await fs.cacheContent('/note', utf8.encode('old'));
+      final opening = fs.readAsset('/note');
+      await started.future;
+      await fs.updateFile('/note', utf8.encode('new'));
+      resume.complete();
+      expect((await opening as RawFileSystemFile).data, utf8.encode('new'));
+    },
+  );
+
+  test(
+    'an unpinned edit is revalidated and refreshes the offline copy',
+    () async {
+      final fs = createFileSystem();
+      addTearDown(fs.client.close);
+      var tag = '"one"';
+      final tags = <String?>[];
+      server.listen((request) async {
+        await request.drain<void>();
+        final response = request.response;
+        final validator = request.headers.value(HttpHeaders.ifNoneMatchHeader);
+        response.headers.set(HttpHeaders.etagHeader, tag);
+        if (request.method == 'GET') {
+          tags.add(validator);
+          if (validator == tag) {
+            response.statusCode = HttpStatus.notModified;
+          } else {
+            response.write('second');
+          }
+        } else {
+          response.statusCode = HttpStatus.created;
+        }
+        await response.close();
+      });
+      await fs.updateFile('/note', utf8.encode('first'), forceSync: true);
+      Future<String> read() async =>
+          utf8.decode((await fs.readAsset('/note') as RawFileSystemFile).data!);
+      expect(await read(), 'first');
+      tag = '"two"';
+      expect(await read(), 'second');
+      expect(await read(), 'second');
+      expect(tags, ['"one"', '"one"', '"two"']);
+      fs.setOnlineStatus(false);
+      expect(await read(), 'second');
+      await fs.updateFile('/note', utf8.encode('pending'));
+      expect(await read(), 'pending');
+    },
+  );
+
+  test('two parallel opens never return the stale cached bytes', () async {
+    final fs = createFileSystem();
+    addTearDown(fs.client.close);
+    final started = [Completer<void>(), Completer<void>()];
+    final release = [Completer<void>(), Completer<void>()];
+    var count = 0;
+    server.listen((request) async {
+      final index = count++;
+      started[index].complete();
+      await release[index].future;
+      request.response.write('remote');
+      await request.response.close();
+    });
+    await fs.cacheContent('/note', utf8.encode('old'));
+    final first = fs.readAsset('/note');
+    await started.first.future;
+    final second = fs.readAsset('/note');
+    await started.last.future;
+    release.first.complete();
+    expect((await first as RawFileSystemFile).data, utf8.encode('remote'));
+    release.last.complete();
+    expect((await second as RawFileSystemFile).data, utf8.encode('remote'));
+  });
+
+  test(
+    'a listing rejects stale bytes with equal timestamps and a different ETag',
+    () async {
+      final fs = createFileSystem();
+      addTearDown(fs.client.close);
+      final date = DateTime.utc(2025);
+      server.listen((request) async {
+        await request.drain<void>();
+        final response = request.response;
+        if (request.method == 'PUT') {
+          response.headers.set(HttpHeaders.etagHeader, '"one"');
+        } else {
+          response.statusCode = HttpStatus.multiStatus;
+          response.write(
+            '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/folder/</d:href>'
+            '<d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:response>'
+            '<d:response><d:href>/folder/note</d:href><d:prop><d:getetag>"two"</d:getetag>'
+            '<d:getcontentlength>3</d:getcontentlength><d:getlastmodified>${HttpDate.format(date)}</d:getlastmodified>'
+            '</d:prop></d:response></d:multistatus>',
+          );
+        }
+        await response.close();
+      });
+      await fs.updateFile('/folder/note', utf8.encode('old'), forceSync: true);
+      await File(
+        await fs.getAbsolutePath('/folder/note'),
+      ).setLastModified(date);
+      final folder = await fs.readAsset('/folder') as RawFileSystemDirectory;
+      final note = folder.assets.single as RawFileSystemFile;
+      expect(note.data, isNull);
+      expect(note.cached, isFalse);
     },
   );
 

@@ -312,8 +312,15 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
                     }
 
                     val root = call.safRoot()
-                    copyPathToSaf(source, root.treeUri, root.basePath)
-                    deleteFileOrDirectory(source)
+                    val copied = mutableListOf<File>()
+                    copyPathToSaf(source, root.treeUri, root.basePath, copied)
+                    // Never re-enumerate and delete entries that appeared after the copy.
+                    for (file in copied) {
+                        if (!file.delete() && (file != source || !file.isDirectory ||
+                                file.listFiles()?.isEmpty() != true)) {
+                            throw IOException("Could not remove source: $file")
+                        }
+                    }
 
                     result.success(true)
                 }
@@ -502,19 +509,32 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
             DocumentsContract.getTreeDocumentId(treeUri)
         )
 
-    private fun findChild(parentUri: Uri, name: String): Uri? {
+    private inline fun <T> readChildren(parentUri: Uri, read: (Cursor) -> T): T {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
             parentUri,
             DocumentsContract.getDocumentId(parentUri)
         )
-
-        query(
+        val cursor = query(
             childrenUri,
             arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME
             )
-        )?.use { cursor ->
+        ) ?: throw IOException("Could not list directory: $parentUri")
+        return cursor.use {
+            // Incomplete provider results cannot establish absence or a complete copy.
+            val extras = it.extras
+            if (extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true ||
+                extras?.getString(DocumentsContract.EXTRA_ERROR) != null
+            ) {
+                throw IOException("Incomplete directory listing: $parentUri")
+            }
+            read(it)
+        }
+    }
+
+    private fun findChild(parentUri: Uri, name: String): Uri? {
+        readChildren(parentUri) { cursor ->
             while (cursor.moveToNext()) {
                 if (name == cursor.getString(1)) {
                     return DocumentsContract.buildDocumentUriUsingTree(
@@ -543,21 +563,27 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
         return current
     }
 
-    private fun ensureDirectory(treeUri: Uri, path: String): Uri {
+    private fun ensureDirectory(treeUri: Uri, path: String, createOnly: Boolean = false): Uri {
         var current = treeDocumentUri(treeUri)
         val normalized = normalizePath(path)
 
         if (normalized.isEmpty()) return current
 
-        for (part in normalized.split("/")) {
-            val child = findChild(current, part)
-                ?: DocumentsContract.createDocument(
-                    contentResolver,
-                    current,
-                    DocumentsContract.Document.MIME_TYPE_DIR,
-                    part
-                )
-                ?: throw IOException("Could not create directory: $part")
+        val parts = normalized.split("/")
+        for ((index, part) in parts.withIndex()) {
+            val existing = findChild(current, part)
+            if (createOnly && index == parts.lastIndex && existing != null) {
+                throw IOException("Destination already exists: $path")
+            }
+            val child = existing ?: DocumentsContract.createDocument(
+                contentResolver,
+                current,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                part
+            ) ?: throw IOException("Could not create directory: $part")
+            if (existing == null && findChild(current, part) != child) {
+                throw IOException("Could not verify directory: $part")
+            }
 
             if (!isDirectory(child)) {
                 throw IOException("Path segment is not a directory: $part")
@@ -641,24 +667,14 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
         treeUri: Uri,
         path: String,
         readData: Boolean,
-        virtualBasePath: String = ""
+        virtualBasePath: String = "",
+        directoryUri: Uri? = null
     ): List<Map<String, Any?>> {
-        val directory = resolveDocument(treeUri, path) ?: return emptyList()
+        val directory = directoryUri ?: resolveDocument(treeUri, path) ?: return emptyList()
         val normalizedPath = normalizePath(path)
         val files = ArrayList<Map<String, Any?>>()
 
-        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
-            directory,
-            DocumentsContract.getDocumentId(directory)
-        )
-
-        query(
-            childrenUri,
-            arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME
-            )
-        )?.use { cursor ->
+        readChildren(directory) { cursor ->
             while (cursor.moveToNext()) {
                 val docId = cursor.getString(0)
                 val name = cursor.getString(1)
@@ -692,12 +708,14 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
 
     private fun writeFile(treeUri: Uri, path: String, data: ByteArray) {
         data.inputStream().use {
-            writeStreamToFile(treeUri, path, it)
+            writeStreamToFile(treeUri, path, it, overwrite = true)
         }
     }
 
-    private fun writeStreamToFile(treeUri: Uri, path: String, inputStream: InputStream) {
-        val write = openWrite(treeUri, path)
+    private fun writeStreamToFile(
+        treeUri: Uri, path: String, inputStream: InputStream, overwrite: Boolean = false
+    ) {
+        val write = openWrite(treeUri, path, overwrite)
         var completed = false
         try {
             inputStream.copyTo(write.output)
@@ -705,9 +723,13 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
         } finally {
             closeWrite(write, commit = completed)
         }
+        // Providers can choose a different name if another writer wins the race.
+        if (!overwrite && resolveDocument(treeUri, path) != write.uri) {
+            throw IOException("Could not verify destination: $path")
+        }
     }
 
-    private fun openWrite(treeUri: Uri, path: String): SafWrite {
+    private fun openWrite(treeUri: Uri, path: String, overwrite: Boolean = true): SafWrite {
         val parent = ensureDirectory(treeUri, parentPath(path))
         val name = fileName(path)
 
@@ -716,6 +738,9 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
         }
 
         val existing = findChild(parent, name)
+        if (!overwrite && existing != null) {
+            throw IOException("Destination already exists: $path")
+        }
         val file = existing ?: DocumentsContract.createDocument(
             contentResolver,
             parent,
@@ -753,80 +778,85 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
 
     private fun moveAsset(treeUri: Uri, sourcePath: String, targetPath: String): Boolean {
         val source = resolveDocument(treeUri, sourcePath) ?: return false
+        val from = normalizePath(sourcePath)
+        val to = normalizePath(targetPath)
+        if (from == to) return true
+        if (from.isEmpty() || to.isEmpty() || to.startsWith("$from/")) {
+            throw IOException("Invalid move destination: $targetPath")
+        }
+
         val sourceParent = resolveDocument(treeUri, parentPath(sourcePath)) ?: return false
         val targetParent = ensureDirectory(treeUri, parentPath(targetPath))
         val targetName = fileName(targetPath)
-
-        if (targetName.isEmpty()) {
-            throw IOException("Missing target file name")
+        if (findChild(targetParent, targetName) != null) {
+            throw IOException("Destination already exists: $targetPath")
         }
 
-        if (normalizePath(sourcePath) == normalizePath(targetPath)) {
-            return true
+        val moved = when {
+            DocumentsContract.getDocumentId(sourceParent) == DocumentsContract.getDocumentId(targetParent) ->
+                DocumentsContract.renameDocument(contentResolver, source, targetName)
+            fileName(sourcePath) == targetName ->
+                DocumentsContract.moveDocument(contentResolver, source, sourceParent, targetParent)
+            // A two-step move then rename could replace a sibling with the source name.
+            else -> null
         }
-
-        findChild(targetParent, targetName)?.let {
-            DocumentsContract.deleteDocument(contentResolver, it)
-        }
-
-        val moved = if (DocumentsContract.getDocumentId(sourceParent) ==
-            DocumentsContract.getDocumentId(targetParent)
-        ) {
-            DocumentsContract.renameDocument(contentResolver, source, targetName)
-        } else {
-            DocumentsContract.moveDocument(
-                contentResolver,
-                source,
-                sourceParent,
-                targetParent
-            )?.let { movedUri ->
-                val movedName = displayName(movedUri)
-
-                if (movedName == targetName) {
-                    movedUri
-                } else {
-                    DocumentsContract.renameDocument(contentResolver, movedUri, targetName)
-                }
-            }
-        }
-
         if (moved != null) {
+            val movedName = displayName(moved)
+            if (movedName != null && movedName != targetName) {
+                throw IOException("Provider moved document to an unexpected name: $moved")
+            }
             return true
         }
 
+        val copiedDirectories = mutableMapOf<Uri, Map<String, String>>()
         copySafToSaf(
             sourceTreeUri = treeUri,
             sourcePath = sourcePath,
             targetTreeUri = treeUri,
-            targetPath = targetPath
+            targetPath = targetPath,
+            copiedDirectories = copiedDirectories
         )
-        DocumentsContract.deleteDocument(contentResolver, source)
-
-        return resolveDocument(treeUri, targetPath) != null
+        // Deleting a directory also deletes children created while we were copying it.
+        for ((directory, children) in copiedDirectories) {
+            if (childIds(directory) != children) {
+                throw IOException("Source changed during copy: $sourcePath")
+            }
+        }
+        val copied = resolveDocument(treeUri, targetPath)
+            ?: throw IOException("Could not verify destination: $targetPath")
+        if (copied == source || !DocumentsContract.deleteDocument(contentResolver, source)) {
+            throw IOException("Could not remove source: $sourcePath")
+        }
+        return true
     }
 
-    private fun copyPathToSaf(source: File, treeUri: Uri, targetPath: String) {
+    private fun copyPathToSaf(
+        source: File, treeUri: Uri, targetPath: String, copied: MutableList<File>
+    ) {
         if (source.isDirectory) {
             ensureDirectory(treeUri, targetPath)
 
-            source.listFiles()?.forEach { child ->
+            val children = source.listFiles() ?: throw IOException("Could not list directory: $source")
+            children.forEach { child ->
                 val childPath = if (normalizePath(targetPath).isEmpty()) {
                     child.name
                 } else {
                     "${normalizePath(targetPath)}/${child.name}"
                 }
 
-                copyPathToSaf(child, treeUri, childPath)
+                copyPathToSaf(child, treeUri, childPath, copied)
             }
         } else {
             FileInputStream(source).use {
                 writeStreamToFile(treeUri, targetPath, it)
             }
         }
+        copied.add(source)
     }
 
     private fun copySafToPath(treeUri: Uri, sourcePath: String, target: File) {
-        val source = resolveDocument(treeUri, sourcePath) ?: return
+        val source = resolveDocument(treeUri, sourcePath)
+            ?: throw IOException("Could not resolve source: $sourcePath")
 
         if (isDirectory(source)) {
             if (!target.exists() && !target.mkdirs()) {
@@ -836,6 +866,7 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
             listDirectory(
                 treeUri = treeUri,
                 path = sourcePath,
+                directoryUri = source,
                 readData = false
             ).forEach { child ->
                 val childPath = child["path"] as String
@@ -858,52 +889,52 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
             }
 
             contentResolver.openInputStream(source).use { inputStream ->
-                FileOutputStream(target).use { outputStream ->
-                    if (inputStream == null) {
-                        throw IOException("Could not open input stream")
-                    }
-
-                    inputStream.copyTo(outputStream)
+                if (inputStream == null) throw IOException("Could not open input stream")
+                if (!target.createNewFile()) throw IOException("Destination already exists: $target")
+                try {
+                    FileOutputStream(target).use { outputStream -> inputStream.copyTo(outputStream) }
+                } catch (error: Exception) {
+                    target.delete()
+                    throw error
                 }
             }
         }
+    }
+
+    private fun childIds(directory: Uri): Map<String, String> = readChildren(directory) { cursor ->
+        val children = mutableMapOf<String, String>()
+        while (cursor.moveToNext()) {
+            val name = cursor.getString(1)
+            if (name.isNullOrEmpty() || name == ".." || fileName(name) != name ||
+                children.put(name, cursor.getString(0)) != null
+            ) {
+                throw IOException("Ambiguous child name: $name")
+            }
+        }
+        children
     }
 
     private fun copySafToSaf(
         sourceTreeUri: Uri,
         sourcePath: String,
         targetTreeUri: Uri,
-        targetPath: String
+        targetPath: String,
+        copiedDirectories: MutableMap<Uri, Map<String, String>>? = null
     ) {
-        val source = resolveDocument(sourceTreeUri, sourcePath) ?: return
+        val source = resolveDocument(sourceTreeUri, sourcePath)
+            ?: throw IOException("Could not resolve source: $sourcePath")
 
         if (isDirectory(source)) {
-            ensureDirectory(targetTreeUri, targetPath)
-
-            listDirectory(
-                treeUri = sourceTreeUri,
-                path = sourcePath,
-                readData = false
-            ).forEach { child ->
-                val childPath = child["path"] as String
-
-                val fullChildSourcePath = if (sourcePath.isEmpty()) {
-                    childPath
-                } else {
-                    joinPaths(sourcePath, fileName(childPath))
-                }
-
-                val childTargetPath = if (normalizePath(targetPath).isEmpty()) {
-                    fileName(childPath)
-                } else {
-                    "${normalizePath(targetPath)}/${fileName(childPath)}"
-                }
-
+            val children = childIds(source)
+            copiedDirectories?.put(source, children)
+            ensureDirectory(targetTreeUri, targetPath, createOnly = copiedDirectories != null)
+            for (name in children.keys) {
                 copySafToSaf(
                     sourceTreeUri = sourceTreeUri,
-                    sourcePath = fullChildSourcePath,
+                    sourcePath = joinPaths(sourcePath, name),
                     targetTreeUri = targetTreeUri,
-                    targetPath = childTargetPath
+                    targetPath = joinPaths(targetPath, name),
+                    copiedDirectories = copiedDirectories
                 )
             }
         } else {
@@ -915,16 +946,6 @@ class LwFileSystemPlugin : FlutterPlugin, MethodCallHandler, ActivityAware, Acti
                 writeStreamToFile(targetTreeUri, targetPath, inputStream)
             }
         }
-    }
-
-    private fun deleteFileOrDirectory(file: File) {
-        if (file.isDirectory) {
-            file.listFiles()?.forEach {
-                deleteFileOrDirectory(it)
-            }
-        }
-
-        file.delete()
     }
 
     private fun isDirectory(uri: Uri): Boolean {

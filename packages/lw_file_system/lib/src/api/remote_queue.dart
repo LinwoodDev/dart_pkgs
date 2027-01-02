@@ -241,6 +241,14 @@ class _SyncQueue {
       final last = operations.lastWhereOrNull(
         (other) => other.touches(op.path),
       );
+      // If the previous delete was conditional, a newer server revision
+      // can still occupy the freed name. A replacement must be a create.
+      if (last != null &&
+          (last.type == SyncOperationType.delete ||
+              last.type == SyncOperationType.move) &&
+          _containsPath(last.path, op.path)) {
+        op.createOnly = true;
+      }
       if (last != null &&
           last.type == SyncOperationType.update &&
           last.path == op.path &&
@@ -264,33 +272,71 @@ class _SyncQueue {
     }
   }
 
-  // Pending writes read their bytes from the cache. Relocate them with the
-  // local file so they run after its MOVE, including children of a directory.
+  // Pending uploads read the latest bytes from the cache. Move them with
+  // the local file, but preserve the order in which server names become free.
   void relocate(String path, String? destination) {
-    forgetVersions(path, destination);
-    // A name introduced by an unsent create or move only exists locally.
-    // Do not redirect older operations on a previous item at that name.
-    final introduced = operations.lastIndexWhere(
-      (op) => (op.path == path && op.createOnly) || op.destination == path,
-    );
-    var index = -1;
-    final writes = <SyncOperation>[];
     downloads.removeWhere(
       (key, _) => _containsPath(key, path) || _containsPath(path, key),
     );
-    operations.removeWhere((op) {
-      index++;
-      if (index < introduced) return false;
-      if (introduced < 0 &&
-          op.type != SyncOperationType.update &&
-          op.type != SyncOperationType.createDir) {
-        return false;
+    final introduced = operations.lastIndexWhere(
+      (op) => (op.path == path && op.createOnly) || op.destination == path,
+    );
+    // A swap needs its temporary name until the other MOVE has run. Likewise,
+    // a child moved out of a directory must survive deletion of its parent.
+    bool requiresOriginalMove(SyncOperation op) =>
+        (destination != null && op.touches(destination)) ||
+        (op.type == SyncOperationType.move &&
+            _containsPath(path, op.path) &&
+            !_containsPath(path, op.destination!));
+    final rewrite =
+        introduced >= 0 &&
+        (operations[introduced].type == SyncOperationType.update ||
+            (!operations[introduced].uncertain &&
+                !operations.skip(introduced + 1).any(requiresOriginalMove)));
+    String rebase(String value) => _containsPath(path, value)
+        ? destination! + value.substring(path.length)
+        : value;
+    final deferred = <SyncOperation>[];
+    final original = operations.toList();
+    operations.clear();
+    for (final (index, op) in original.indexed) {
+      if (index < introduced ||
+          !op.paths.any((value) => _containsPath(path, value)) ||
+          (!rewrite && op.type != SyncOperationType.update)) {
+        operations.add(op);
+        continue;
       }
-      if (!op.paths.any((value) => _containsPath(path, value))) return false;
-      writes.add(op);
-      return true;
-    });
-    if (introduced < 0) {
+      if (destination == null) {
+        // An asset moved into a local directory still has its original
+        // server path, but its version follows the local destination.
+        if (op.type == SyncOperationType.move &&
+            !_containsPath(path, op.path)) {
+          add(
+            SyncOperation(
+              SyncOperationType.delete,
+              op.path,
+              expected: versions[op.destination],
+            ),
+          );
+        }
+        continue;
+      }
+      final moved = SyncOperation(
+        op.type,
+        rebase(op.path),
+        destination: op.destination == null ? null : rebase(op.destination!),
+        createOnly: op.createOnly,
+        expected: op.expected,
+        priority: op.priority,
+      );
+      if (moved.path == moved.destination) continue;
+      if (rewrite && op.type != SyncOperationType.update) {
+        add(moved);
+      } else {
+        deferred.add(moved);
+      }
+    }
+    if (!rewrite) {
       add(
         SyncOperation(
           destination == null
@@ -298,33 +344,13 @@ class _SyncQueue {
               : SyncOperationType.move,
           path,
           destination: destination,
+          expected: destination == null ? versions[path] : null,
         ),
       );
     }
-    String rebase(String value) => _containsPath(path, value)
-        ? destination! + value.substring(path.length)
-        : value;
-    for (final op in writes) {
-      if (destination == null) {
-        // An existing asset moved into a new local directory still has its
-        // original server path until the MOVE has been sent.
-        if (op.type == SyncOperationType.move &&
-            !_containsPath(path, op.path)) {
-          add(SyncOperation(SyncOperationType.delete, op.path));
-        }
-      } else {
-        add(
-          SyncOperation(
-            op.type,
-            rebase(op.path),
-            destination: op.destination == null
-                ? null
-                : rebase(op.destination!),
-            createOnly: op.createOnly,
-            priority: op.priority,
-          ),
-        );
-      }
+    for (final write in deferred) {
+      add(write);
     }
+    forgetVersions(path, destination);
   }
 }

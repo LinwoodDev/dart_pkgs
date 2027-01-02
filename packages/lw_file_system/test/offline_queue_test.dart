@@ -40,6 +40,19 @@ Future<void> saveOffline(String root, int port, {String name = ''}) =>
       fs.client.close();
     });
 
+Future<void> _deleteOffline(String root, int port, {required bool rename}) =>
+    Isolate.run(() async {
+      final fs = open(root, port);
+      try {
+        await fs.updateFile('/note', utf8.encode('old'), forceSync: true);
+        fs.setOnlineStatus(false);
+        if (rename) await fs.moveAsset('/note', '/renamed');
+        await fs.deleteAsset(rename ? '/renamed' : '/note');
+      } finally {
+        fs.client.close();
+      }
+    });
+
 void main() {
   late Directory temp;
   late HttpServer server;
@@ -74,6 +87,171 @@ void main() {
     await server.close(force: true);
     await temp.delete(recursive: true);
   });
+
+  for (final rename in [false, true]) {
+    test(
+      'an offline delete keeps the original ETag across restart (rename: $rename)',
+      () async {
+        String? match;
+        delayResponse = (request) async {
+          if (request.method == 'PUT') {
+            request.response.headers.set(HttpHeaders.etagHeader, '"v1"');
+          } else if (request.method == 'DELETE') {
+            match = request.headers.value(HttpHeaders.ifMatchHeader);
+            // Another device has already written revision 2.
+            if (match != null) {
+              request.response.statusCode = HttpStatus.preconditionFailed;
+            }
+          }
+        };
+        await _deleteOffline(temp.path, server.port, rename: rename);
+        expect((await fs.fullSync()).isFullySuccessful, isTrue);
+        expect(match, '"v1"');
+        expect(writes, ['PUT /note null old', 'DELETE /note']);
+        expect(await fs.operationsStream.first, isEmpty);
+      },
+    );
+  }
+
+  test('an upload after a remote rename becomes a protected create', () async {
+    delayResponse = (request) async {
+      if (request.method == 'PROPFIND') {
+        request.response.statusCode = HttpStatus.notFound;
+      } else if (request.headers.value(HttpHeaders.ifMatchHeader) != null) {
+        request.response.statusCode = HttpStatus.preconditionFailed;
+      } else {
+        request.response.headers.set(HttpHeaders.etagHeader, '"v1"');
+      }
+    };
+    await fs.updateFile('/note', utf8.encode('old'), forceSync: true);
+    fs.setOnlineStatus(false);
+    await fs.updateFile('/note', utf8.encode('edited'));
+    fs.setOnlineStatus(true);
+    expect((await fs.fullSync()).isFullySuccessful, isTrue);
+    expect(writes, [
+      'PUT /note null old',
+      'PUT /note null edited',
+      'PROPFIND /note',
+      'PUT /note * edited',
+    ]);
+    expect(await fs.operationsStream.first, isEmpty);
+    expect(fs.pendingConflicts, isEmpty);
+  });
+
+  for (final legacy in [false, true]) {
+    test(
+      'free a reused name before moving another file there (legacy cache: $legacy)',
+      () async {
+        delayResponse = (request) async {
+          if (request.method == 'PROPFIND') {
+            // The legacy cache has no stored ETag and the source is already gone.
+            request.response.statusCode = HttpStatus.notFound;
+          } else if (request.method == 'PUT') {
+            request.response.headers.set(HttpHeaders.etagHeader, '"v1"');
+          }
+        };
+        if (legacy) {
+          await fs.cacheContent('/A', utf8.encode('old'));
+        } else {
+          await fs.updateFile('/A', utf8.encode('old'), forceSync: true);
+          writes.clear();
+        }
+        fs.setOnlineStatus(false);
+        await fs.cacheContent('/X', utf8.encode('other'));
+        await fs.moveAsset('/A', '/old');
+        await fs.moveAsset('/X', '/A');
+        await fs.deleteAsset('/old');
+        fs.setOnlineStatus(true);
+        expect((await fs.fullSync()).isFullySuccessful, isTrue);
+        expect(writes, [legacy ? 'PROPFIND /A' : 'DELETE /A', 'MOVE /X /A']);
+      },
+    );
+  }
+
+  test(
+    'a chained move keeps the original name free for a new upload',
+    () async {
+      fs.setOnlineStatus(false);
+      await fs.cacheContent('/A', utf8.encode('old'));
+      await fs.moveAsset('/A', '/B');
+      await fs.createFile('/A', utf8.encode('new'));
+      await fs.moveAsset('/B', '/C');
+      fs.setOnlineStatus(true);
+      await fs.fullSync();
+      expect(writes, ['MOVE /A /C', 'PUT /A * new']);
+    },
+  );
+
+  test('swapping two names preserves the temporary move', () async {
+    fs.setOnlineStatus(false);
+    await fs.cacheContent('/A', utf8.encode('one'));
+    await fs.cacheContent('/B', utf8.encode('two'));
+    await fs.moveAsset('/A', '/temp');
+    await fs.moveAsset('/B', '/A');
+    await fs.moveAsset('/temp', '/B');
+    fs.setOnlineStatus(true);
+    await fs.fullSync();
+    expect(writes, ['MOVE /A /temp', 'MOVE /B /A', 'MOVE /temp /B']);
+  });
+
+  test(
+    'a reused name cannot overwrite the revision that survived deletion',
+    () async {
+      delayResponse = (request) async {
+        final response = request.response;
+        if (request.method == 'PROPFIND') {
+          response.statusCode = HttpStatus.multiStatus;
+          response.write(
+            '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/note</d:href>'
+            '<d:propstat><d:prop><d:resourcetype/></d:prop>'
+            '<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>',
+          );
+        } else if (request.method == 'GET') {
+          response.statusCode = HttpStatus.ok;
+          response.write('other edit');
+        } else if (request.headers.value(HttpHeaders.ifNoneMatchHeader) ==
+            '*') {
+          response.statusCode = HttpStatus.preconditionFailed;
+        }
+      };
+      // A server without ETags requires comparing the original bytes instead.
+      await fs.updateFile('/note', utf8.encode('old'), forceSync: true);
+      fs.setOnlineStatus(false);
+      await fs.deleteAsset('/note');
+      await fs.updateFile('/note', utf8.encode('new'));
+      fs.setOnlineStatus(true);
+      expect((await fs.fullSync()).isFullySuccessful, isFalse);
+      expect(writes, [
+        'PUT /note null old',
+        'PROPFIND /note',
+        'GET /note',
+        'PUT /note * new',
+      ]);
+      expect((await fs.operationsStream.first).single.createOnly, isTrue);
+      expect(
+        (await fs.getCachedContent('/note') as RawFileSystemFile).data,
+        utf8.encode('new'),
+      );
+    },
+  );
+
+  test(
+    'moving out a child before deleting its renamed parent preserves the child',
+    () async {
+      fs.setOnlineStatus(false);
+      await fs.cacheContent('/parent/note', utf8.encode('keep'));
+      await fs.moveAsset('/parent', '/temp');
+      await fs.moveAsset('/temp/note', '/note');
+      await fs.deleteAsset('/temp');
+      fs.setOnlineStatus(true);
+      await fs.fullSync();
+      expect(writes, [
+        'MOVE /parent /temp',
+        'MOVE /temp/note /note',
+        'DELETE /temp',
+      ]);
+    },
+  );
 
   test(
     'a fresh client replays offline writes in order, even without pins',

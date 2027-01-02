@@ -108,7 +108,7 @@ class NetworkException implements Exception {
     NetworkErrorType.server => true,
     NetworkErrorType.authentication => false,
     NetworkErrorType.ssl => false,
-    NetworkErrorType.client => statusCode == 429, // Rate limited
+    NetworkErrorType.client => statusCode == 423 || statusCode == 429,
     NetworkErrorType.unknown => true,
   };
 
@@ -869,7 +869,11 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     final queue = await _loadQueue();
     if (reconnect || retryAll) {
       for (final op in queue.operations) {
-        if (op.hasError && (retryAll || op.retryable)) {
+        // A genuine name collision needs a different destination.
+        if (op.hasError &&
+            (op.retryable ||
+                (retryAll &&
+                    op.lastStatusCode != HttpStatus.preconditionFailed))) {
           op.resetForRetry();
         }
       }
@@ -921,9 +925,17 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
             queue.operations.removeWhere((entry) => identical(entry, op));
           } else {
             final error = failure;
+            op.lastStatusCode = error is NetworkException
+                ? error.statusCode
+                : null;
+            if (error is NetworkException &&
+                (error.type == NetworkErrorType.connection ||
+                    error.type == NetworkErrorType.timeout)) {
+              op.uncertain = true;
+            }
             op.isConflict =
                 op.type == SyncOperationType.update &&
-                !op.createOnly &&
+                (!op.createOnly || op.uncertain) &&
                 error is NetworkException &&
                 error.statusCode == HttpStatus.preconditionFailed;
             op.markFailed(
@@ -935,6 +947,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
         });
         if (op.isConflict) {
           await _loadUploadConflict(queue, op);
+          if (op.status == SyncOperationStatus.pending) continue;
           if (op.status == SyncOperationStatus.completed) failure = null;
         }
         _syncEventController.add(
@@ -975,11 +988,18 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
           expected: op.createOnly ? null : queue.versions[op.path],
         );
       case SyncOperationType.delete:
-        await deleteRemoteAsset(op.path);
+        if (op.expected case final expected?) {
+          await deleteVersion(op.path, expected);
+        } else {
+          await deleteRemoteAsset(op.path);
+        }
         break;
       case SyncOperationType.move:
-        if (op.destination != null) {
-          await moveRemoteAsset(op.path, op.destination!);
+        if (op.destination case final target?) {
+          if (!op.uncertain ||
+              !await _moveAlreadyApplied(queue, op.path, target)) {
+            await moveRemoteAsset(op.path, target);
+          }
         }
         break;
       case SyncOperationType.createDir:
@@ -987,6 +1007,57 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
         break;
     }
     return null;
+  }
+
+  // If the server lost the MOVE response, either name may now belong to
+  // someone else. Verify the original content before replaying or accepting
+  // the move. An unverified move must keep dependent writes blocked.
+  Future<bool> _moveAlreadyApplied(
+    _SyncQueue queue,
+    String source,
+    String target,
+  ) async {
+    final original = await fetchRemoteAsset(source, readData: false);
+    final moved = original == null;
+    final remotePath = moved ? target : source;
+    final remote = original ?? await fetchRemoteAsset(target, readData: false);
+    final local = await getAbsolutePath(target);
+    final directory = Directory(local);
+    final isDirectory = await directory.exists();
+    if (remote == null || (remote is RawFileSystemDirectory) != isDirectory) {
+      throw FileSystemException('Cannot verify interrupted move', target);
+    }
+
+    // Only the locally cached subset of a directory may be available.
+    final files = isDirectory
+        ? directory
+              .list(recursive: true, followLinks: false)
+              .where((e) => e is File)
+        : Stream<FileSystemEntity>.value(File(local));
+    var verified = false;
+    await for (final file in files) {
+      final suffix = isDirectory
+          ? '/${p.relative(file.path, from: local).replaceAll("\\", "/")}'
+          : '';
+      final key = '$target$suffix';
+      if (queue.operations.any((op) => op.createOnly && op.path == key)) {
+        continue;
+      }
+      final expected =
+          queue.versions[key]?.digest ??
+          RemoteFileVersion.fromBytes(
+            await File(file.path).readAsBytes(),
+          ).digest;
+      final server = await fetchRemoteAsset('$remotePath$suffix');
+      if (server is! VersionedRemoteFile || server.version.digest != expected) {
+        throw FileSystemException('Different file after interrupted move', key);
+      }
+      verified = true;
+    }
+    if (!verified) {
+      throw FileSystemException('Cannot verify interrupted move', target);
+    }
+    return moved;
   }
 
   Future<void> uploadFile(String path, Uint8List data);
@@ -1017,6 +1088,10 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     }
     await uploadFile(path, data);
   }
+
+  @protected
+  Future<void> deleteVersion(String path, RemoteFileVersion expected) =>
+      throw UnsupportedError('Conditional deletes are unavailable');
 
   Future<void> deleteRemoteAsset(String path);
   Future<void> moveRemoteAsset(String path, String newPath);
@@ -1376,7 +1451,7 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
           progress.errors++;
         }
       }
-      await _drain(reconnect: true);
+      await _drain(retryAll: true);
       for (final op in uploads) {
         if (op.status != SyncOperationStatus.completed ||
             !progress.uploaded.add(op.path)) {
@@ -1444,6 +1519,24 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     SyncOperation? upload,
   }) async {
     final remote = await fetchRemoteAsset(path);
+    if (remote == null &&
+        upload != null &&
+        (!upload.createOnly || upload.uncertain)) {
+      // A conditional update cannot succeed after a remote rename or delete.
+      // Preserve the local edit, but never overwrite a replacement at this path.
+      await queue.lock.synchronized(() async {
+        if (!queue.operations.any((op) => identical(op, upload))) return;
+        queue.versions.remove(path);
+        _pendingConflicts.remove(path);
+        upload
+          ..createOnly = true
+          ..uncertain = false
+          ..isConflict = false
+          ..resetForRetry();
+        await queue.save();
+      });
+      return null;
+    }
     if (remote is! RawFileSystemFile || remote.data == null) {
       throw FileSystemException('Cannot read the server copy', path);
     }
@@ -1492,6 +1585,11 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
     try {
       final conflict = await _compareCopies(queue, path, upload: op);
       if (conflict != null) _reportConflict(conflict);
+      // A restored journal can discover the missing server copy after the
+      // initial drain. An active drain already picks up the requeued create.
+      if (op.status == SyncOperationStatus.pending && queue.running == null) {
+        await _drain();
+      }
     } catch (error) {
       // The persisted operation remains blocked until both copies can be read.
       _syncEventController.add(
@@ -1845,6 +1943,21 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
           queue.versions[path] = RemoteFileVersion(baseContentHash);
         }
       }
+      if (!createOnly &&
+          !queue.versions.containsKey(path) &&
+          queue.operations.any(
+            (op) =>
+                op.type == SyncOperationType.move &&
+                op.uncertain &&
+                op.destination != null &&
+                _containsPath(op.destination!, path),
+          )) {
+        // Keep the original bytes' identity across edits made before retry.
+        final before = await getCachedContent(path);
+        if (before is RawFileSystemFile && before.data != null) {
+          queue.versions[path] = RemoteFileVersion.fromBytes(before.data!);
+        }
+      }
       await cacheContent(path, data);
       queue.add(
         SyncOperation(SyncOperationType.update, path, createOnly: createOnly),
@@ -1876,7 +1989,15 @@ abstract class RemoteFileSystem extends DirectoryFileSystem {
         await Directory(absolute).delete(recursive: true);
       } else {
         final file = File(absolute);
-        if (await file.exists()) await file.delete();
+        if (await file.exists()) {
+          // Older caches can predate the version journal. Retain the identity
+          // of the copy the user deleted before removing its last local bytes.
+          if (!queue.versions.containsKey(path)) {
+            final digest = await sha512256.bind(file.openRead()).first;
+            queue.versions[path] = RemoteFileVersion(digest.toString());
+          }
+          await file.delete();
+        }
       }
       queue.relocate(path, null);
     }, relocating: path);
@@ -2009,7 +2130,11 @@ class SyncOperation {
   final String? destination;
   final DateTime createdAt;
   final SyncPriority priority;
-  final bool createOnly;
+  bool createOnly;
+  bool uncertain;
+  int? lastStatusCode;
+  // A queued delete must retain the version seen before its cache was removed.
+  final RemoteFileVersion? expected;
   bool retryable;
   bool isConflict;
 
@@ -2032,6 +2157,9 @@ class SyncOperation {
     DateTime? createdAt,
     this.priority = SyncPriority.normal,
     this.createOnly = false,
+    this.uncertain = false,
+    this.lastStatusCode,
+    this.expected,
     this.retryable = true,
     this.isConflict = false,
     this.retryCount = 0,
@@ -2092,6 +2220,7 @@ class SyncOperation {
     retryCount = 0;
     lastAttempt = null;
     lastError = null;
+    lastStatusCode = null;
     retryable = true;
     status = SyncOperationStatus.pending;
   }
@@ -2103,6 +2232,9 @@ class SyncOperation {
     'createdAt': createdAt.toIso8601String(),
     'priority': priority.toString(),
     if (createOnly) 'createOnly': true,
+    if (uncertain) 'uncertain': true,
+    if (lastStatusCode != null) 'lastStatusCode': lastStatusCode,
+    if (expected != null) 'expected': expected!.toJson(),
     if (!retryable) 'retryable': false,
     if (isConflict) 'conflict': true,
     'retryCount': retryCount,
@@ -2117,6 +2249,14 @@ class SyncOperation {
       json['path'],
       destination: json['destination'],
       createOnly: json['createOnly'] ?? false,
+      uncertain: json['uncertain'] ?? false,
+      lastStatusCode: json['lastStatusCode'],
+      expected: json['expected'] == null
+          ? null
+          : RemoteFileVersion(
+              json['expected']['digest'],
+              etag: json['expected']['etag'],
+            ),
       retryable: json['retryable'] ?? true,
       isConflict: json['conflict'] ?? false,
       createdAt: json['createdAt'] != null

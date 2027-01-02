@@ -280,6 +280,122 @@ void main() {
     },
   );
 
+  for (final status in [401, 423]) {
+    test(
+      'full sync retries a rejected PUT ($status) with the latest edit',
+      () async {
+        final fs = createFileSystem();
+        addTearDown(fs.client.close);
+        var reject = true;
+        final received = <String>[];
+        server.listen((request) async {
+          received.add(await utf8.decoder.bind(request).join());
+          request.response.statusCode = reject ? status : HttpStatus.noContent;
+          await request.response.close();
+        });
+        final failed = fs.syncEvents.firstWhere(
+          (e) => e.type == SyncEventType.fileFailed,
+        );
+        await fs.updateFile('/note', utf8.encode('first'));
+        await failed;
+        final op = (await fs.operationsStream.first).single;
+        expect(op.retryable, status == 423);
+        reject = false;
+        await fs.updateFile('/note', utf8.encode('latest'));
+        expect((await fs.fullSync()).isFullySuccessful, isTrue);
+        expect(received, ['first', 'latest']);
+        expect(await fs.operationsStream.first, isEmpty);
+      },
+    );
+  }
+
+  for (final (move, foreign) in [
+    (false, null),
+    (true, null),
+    (true, '/old'),
+    (true, '/new'),
+  ]) {
+    test(
+      'lost ${move ? "MOVE" : "create PUT"} response with ${foreign == null ? "matching content" : "foreign content at $foreign"}',
+      () async {
+        final fs = createFileSystem()..setOnlineStatus(false);
+        addTearDown(fs.client.close);
+        var lost = false;
+        server.listen((request) async {
+          await request.drain<void>();
+          final method = request.method;
+          final path = request.uri.path;
+          methods.add('$method $path');
+          final response = request.response;
+          if (!lost) {
+            lost = true;
+            final socket = await response.detachSocket(writeHeaders: false);
+            socket.destroy();
+            return;
+          }
+          if (method == 'MOVE' || (path == '/old' && foreign != '/old')) {
+            response.statusCode = HttpStatus.notFound;
+          } else if (method == 'PUT') {
+            response.statusCode = HttpStatus.preconditionFailed;
+          } else if (method == 'PROPFIND') {
+            response.statusCode = HttpStatus.multiStatus;
+            response.write(
+              '<d:multistatus xmlns:d="DAV:"><d:response><d:href>$path</d:href>'
+              '<d:prop><d:resourcetype>${move && !path.endsWith("/child") ? "<d:collection/>" : ""}</d:resourcetype>'
+              '</d:prop></d:response></d:multistatus>',
+            );
+          } else {
+            response.write(foreign == null ? 'same' : 'different');
+          }
+          await response.close();
+        });
+        if (move) {
+          await fs.cacheContent('/old/child', utf8.encode('same'));
+          await fs.moveAsset('/old', '/new');
+        } else {
+          await fs.createFile('/new', utf8.encode('same'));
+        }
+        final failed = fs.syncEvents.firstWhere(
+          (e) => e.type == SyncEventType.fileFailed,
+        );
+        fs.setOnlineStatus(true);
+        await failed;
+        final journal = jsonDecode(
+          await File('${tempDir.path}/cache.sync.json').readAsString(),
+        );
+        final persisted = SyncOperation.fromJson(journal['operations'].single);
+        expect(persisted.uncertain, isTrue);
+        if (foreign != null) {
+          fs.pauseSync();
+          await fs.updateFile('/new/child', utf8.encode('must not overwrite'));
+          fs.resumeSync();
+          expect((await fs.fullSync()).isFullySuccessful, isFalse);
+          expect(await fs.operationsStream.first, hasLength(2));
+          expect(methods.where((method) => method.startsWith('MOVE')), [
+            'MOVE /old',
+          ]);
+          expect(methods.any((method) => method.startsWith('PUT')), isFalse);
+          return;
+        }
+        expect((await fs.fullSync()).isFullySuccessful, isTrue);
+        expect(await fs.operationsStream.first, isEmpty);
+        expect(fs.pendingConflicts, isEmpty);
+        expect(
+          methods,
+          move
+              ? [
+                  'MOVE /old',
+                  'PROPFIND /old',
+                  'PROPFIND /new',
+                  'PROPFIND /new/child',
+                  'GET /new/child',
+                ]
+              : ['PUT /new', 'PUT /new', 'PROPFIND /new', 'GET /new'],
+        );
+      },
+    );
+  }
+
   Matcher writeError(int status, {bool retry = false}) => throwsA(
     isA<NetworkException>()
         .having((e) => e.statusCode, 'status', status)

@@ -474,16 +474,56 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
   }
 
   @override
-  Future<void> deleteRemoteAsset(String path) async {
+  Future<void> deleteRemoteAsset(String path) => _delete(path);
+
+  @override
+  Future<void> deleteVersion(String path, RemoteFileVersion expected) async {
+    final headers = await _matchVersion(path, expected);
+    if (headers != null) await _delete(path, headers);
+  }
+
+  Future<void> _delete(String path, [Map<String, String>? headers]) async {
     path = _normalizePath(path);
-    final response = await createRequest(path.split('/'), method: 'DELETE');
+    final response = await createRequest(
+      path.split('/'),
+      method: 'DELETE',
+      headers: headers,
+    );
     if (response == null) {
       throw FileSystemException('Failed to delete asset: Request failed', path);
     }
-    await _checkDavWrite(response, 'DELETE', path, const {
+    await _checkDavWrite(response, 'DELETE', path, {
       HttpStatus.noContent,
       HttpStatus.notFound,
+      // The requested revision is gone. Never retry against its replacement.
+      if (headers != null) HttpStatus.preconditionFailed,
     });
+  }
+
+  Future<Map<String, String>?> _matchVersion(
+    String path,
+    RemoteFileVersion expected,
+  ) async {
+    final tag = _strongEtag(expected.etag);
+    if (tag != null) return {HttpHeaders.ifMatchHeader: tag};
+    // A digest identifies the opened bytes even if a PUT returned no
+    // validator. Bind the write to a fresh response for those same bytes.
+    final current = await fetchRemoteAsset(path);
+    if (current is! VersionedRemoteFile ||
+        current.version.digest != expected.digest) {
+      return null;
+    }
+    if (current.version.etag case final etag?) {
+      return {HttpHeaders.ifMatchHeader: etag};
+    }
+    if (current.lastModified case final date?) {
+      return {HttpHeaders.ifUnmodifiedSinceHeader: HttpDate.format(date)};
+    }
+    throw NetworkException(
+      'No validator for $path',
+      type: NetworkErrorType.client,
+      statusCode: HttpStatus.preconditionFailed,
+    );
   }
 
   @override
@@ -809,33 +849,15 @@ class DavRemoteDirectoryFileSystem extends RemoteFileSystem {
     if (createOnly || (expected != null && expected.digest == null)) {
       headers[HttpHeaders.ifNoneMatchHeader] = '*';
     } else if (expected != null) {
-      final tag = _strongEtag(expected.etag);
-      if (tag != null) {
-        headers[HttpHeaders.ifMatchHeader] = tag;
-      } else {
-        // A digest identifies the opened bytes even if a PUT returned no
-        // validator. Bind the write to a fresh response for those same bytes.
-        final current = await fetchRemoteAsset(path);
-        if (current is! VersionedRemoteFile ||
-            current.version.digest != expected.digest) {
-          throw NetworkException(
-            'Server file changed: $path',
-            type: NetworkErrorType.client,
-            statusCode: HttpStatus.preconditionFailed,
-          );
-        }
-        if (current.version.etag case final etag?) {
-          headers[HttpHeaders.ifMatchHeader] = etag;
-        } else if (current.lastModified case final date?) {
-          headers[HttpHeaders.ifUnmodifiedSinceHeader] = HttpDate.format(date);
-        } else {
-          throw NetworkException(
-            'No validator for $path',
-            type: NetworkErrorType.client,
-            statusCode: HttpStatus.preconditionFailed,
-          );
-        }
+      final match = await _matchVersion(path, expected);
+      if (match == null) {
+        throw NetworkException(
+          'Server file changed: $path',
+          type: NetworkErrorType.client,
+          statusCode: HttpStatus.preconditionFailed,
+        );
       }
+      headers.addAll(match);
     }
     final destination = _fullPath(_normalizePath(path));
     final uri = storage.buildUri(path: destination.split('/'));
